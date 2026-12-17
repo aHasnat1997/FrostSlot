@@ -1,0 +1,53 @@
+{
+  "name": "FrostSlot",
+  "private": true,
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "dotenv": "^17.4.2",
+      "zod": "^4.6.5",
+      "@types/bun": "^1.4.2",
+      "@trpc/server": "^11.19.0",
+      "vitest": "4.1.8",
+      "@vitest/ui": "4.1.8",
+      "@vitest/coverage-v8": "4.1.8",
+      "jsdom": "^29.1.1",
+      "@playwright/test": "^1.63.0",
+      "playwright": "^1.63.0",
+      "@trpc/client": "^11.19.0",
+      "@prisma/client": "^7.10.0"
+    }
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "nx run-many -t dev",
+    "build": "nx run-many -t build",
+    "check-types": "nx run-many -t check-types",
+    "dev:web": "nx run web --target=dev",
+    "dev:server": "nx run server --target=dev",
+    "db:push": "nx run @FrostSlot/db --target=db:push",
+    "db:studio": "nx run @FrostSlot/db --target=db:studio",
+    "db:generate": "nx run @FrostSlot/db --target=db:generate",
+    "db:migrate": "nx run @FrostSlot/db --target=db:migrate",
+    "db:start": "nx run @FrostSlot/db --target=db:start",
+    "db:watch": "nx run @FrostSlot/db --target=db:watch",
+    "db:stop": "nx run @FrostSlot/db --target=db:stop",
+    "db:down": "nx run @FrostSlot/db --target=db:down",
+    "test": "bun run --filter web test && bun run --filter server test && bun run --filter @FrostSlot/api test"
+  },
+  "dependencies": {
+    "@FrostSlot/env": "workspace:*",
+    "dotenv": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@FrostSlot/config": "workspace:*",
+    "@types/bun": "catalog:",
+    "nx": "^23.2.1",
+    "typescript": "^6.0.3"
+  },
+  "packageManager": "bun@1.4.4"
+}

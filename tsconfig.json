@@ -1,0 +1,3 @@
+{
+  "extends": "@FrostSlot/config/tsconfig.base.json"
+}
