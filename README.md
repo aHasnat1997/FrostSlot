@@ -1,6 +1,6 @@
 # FrostSlot
 
-Created with [Better Fullstack](https://github.com/Marve10s/Better-Fullstack).
+- **Google Stitch Project:** https://stitch.google.com/projects/6667725096034171165
 
 ## Applications and resources
 

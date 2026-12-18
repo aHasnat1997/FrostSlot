@@ -106,3 +106,125 @@
   - `bun run test` (44 `todo` tests discovered across `@FrostSlot/domain` and `server`; 0 E2E leaked into `web`)
   - `bun --bun ./node_modules/.bin/playwright test --list` (8 tests listed in `apps/web/e2e/frostslot.spec.ts`)
   - `CI=true NX_DAEMON=false bun run check-types` (5 projects passed)
+
+---
+
+## Session 2 — 2026-12-18
+
+### Prompt 4 (User)
+
+> Read docs/SRS.md, docs/TEST-PLAN.md, docs/E2E-GUIDE.md and
+> docs/DESIGN.md (if present). Update them to the decisions below. Change
+> only what these decisions require. Keep IDs, tables and style. Keep the
+> traceability matrix consistent. Do not touch code.
+>
+> DECISIONS
+> A. Failure scope (compartment-level cooling failure, `HEALTHY`/`FAILED`, alert `zone`, one open incident per truck+zone, update `FR-ALT-04`, `FR-ALT-05`, `FR-PLN-01`, DB, alert flow, `TC-ALT-03`, `TC-ALT-07`, `TC-PLN-01`)
+> B. Departure and arrival rules (departed trucks accept rescue cargo, ETA per truck in availability, `FR-UI-03`, `TC-BKG-07`, default demo deadline `23:00`)
+> C. Rescue plans (partial plans only when full rescue impossible, `TC-PLN-07`, define "spare slots left", plan fields & illustrative times)
+> D. Stale plans (rewrite `TC-DSP-03` & `TC-CON-06`, moving cargo does not change total reserved pallets)
+> E. Shipment lifecycle (Appendix F state diagram, `FR-SHP-01`, `TC-DSP-07`, rejected booking never stored)
+> F. Demo seed and clock (`TRK-01`..`TRK-06`, `48/86` reserved, `38` healthy free, `TRK-03` chilled `T+38 min`, `TRK-04` frozen `T+21 min`)
+> G. E2E changes (`E2E-04` & `E2E-06` on `TRK-03` chilled, `E2E-08` on `TRK-04` frozen with `"3 pallets stranded"`, add `E2E-09` with `role="status"`)
+> H. UI scope ("Test lab" -> "Demo tools", `FR-UI-04` System page lowest priority, truck detail page out of scope, DESIGN.md items if present)
+
+#### Actions & Commands
+
+- Checked `docs/` (`ls -la docs/`): confirmed `docs/DESIGN.md` is not present.
+- Updated `docs/SRS.md` (Decisions A–H, added `FR-SHP-01`, `FR-UI-03`, `FR-UI-04`, Appendix F, Appendix G).
+- Updated `docs/TEST-PLAN.md` (added `TC-PLN-07`, `TC-BKG-07`, `TC-DSP-07`, rewrote `TC-PLN-01`, `TC-PLN-02`, `TC-ALT-03`, `TC-ALT-07`, `TC-DSP-01`, `TC-DSP-03`, `TC-CON-06`, updated traceability matrix for all 44 requirements and 56 tests).
+- Updated `docs/E2E-GUIDE.md` (added Demo seed and clock, updated `E2E-04`, `E2E-06`, `E2E-08`, added `E2E-09`).
+- Audited docs for stale references and bidirectional traceability:
+  - `grep -rn -iE "test lab|whole truck|failed truck|truck fails|one open incident per truck([^ ]| |$)|Rescue approval against new bookings|TRK-01" docs/*.md`
+  - `grep -oE "(FR|NFR)-[A-Z]+-[0-9]+" docs/SRS.md | sort -u && echo "---" && grep -oE "(TC-[A-Z]+-[0-9]+|E2E-[0-9]+)" docs/TEST-PLAN.md docs/E2E-GUIDE.md | sort -u`
+
+---
+
+### Prompt 5 (User)
+
+> https://stitch.google.com/projects/6667725096034171165
+>
+> this is my ui design. now add this on my `README.md`.
+>
+> and analysis this design to the `docs/Candidate-Facing Technical Assignment-5.pdf`. see this is fully align with the system i want to build and this perfact. what is your thinking...
+
+#### Actions
+
+- Attempted to fetch Stitch project `6667725096034171165` via Stitch MCP (`get_project`, `list_screens`) -> returned `Unauthorized`.
+- Delegated inspection to `browser` subagent -> blocked because `chrome_devtools` MCP is not connected in this environment.
+- Added the Stitch UI Design link (`https://stitch.google.com/projects/6667725096034171165`) to `README.md`.
+- Reported the access block to the user without guessing unvisited design contents.
+
+---
+
+### Prompt 6–8 (User)
+
+> the Stitch MCP server returned Unauthorized. how to fix this
+> now try agen
+> now try
+
+#### Actions & Commands
+
+- Provided Stitch MCP `X-Goog-Api-Key` configuration guidance without reading `~/.gemini/config/mcp_config.json`.
+- Connected to Stitch MCP and fetched project `projects/6667725096034171165` ("FrostSlot Cold Chain Console") via `get_project`, `list_screens`, and `get_screen` across 16 screens.
+- Analyzed the 16-screen architecture and state coverage against `docs/Candidate-Facing Technical Assignment-5.pdf` and `docs/SRS.md` (identified alignment strengths, minor state gaps like `Override`/`Pickup`/`NO_CAPACITY`/`KEY_REUSED`, and build-order priorities).
+
+---
+
+### Prompt 9 (User)
+
+> ok write a promte for stich. to aling with `docs/Candidate-Facing Technical Assignment-5.pdf` 100%...
+
+#### Actions
+
+- Authored a copy-paste Stitch refinement prompt to align the existing 16-screen `FrostSlot Cold Chain Console` project 100% with `docs/Candidate-Facing Technical Assignment-5.pdf`, `docs/SRS.md`, and `docs/E2E-GUIDE.md` (covering the 3 missing states, compartment-level failure scope, Demo tools naming, seed numbers, and accessibility/state cues).
+
+---
+
+### Prompt 10 (User)
+
+> on `apps/web` build the react project form stich. i want a clean architecture.
+> - apply DRY rule on makeing components
+> - mantain JSDosc and document the full codebase. code must be properly readable.
+> - make pages folder for all pages, and `apps/web/src/routes` for handel routings.
+> - design the comonent on shadch style component. first use mock data to complete the design. don't hard code data. all come form mock data.
+> - don't make any component more then ~350 line. make defrent compont if need.
+> - also give mining full name to file, variable, and function.
+> - make propper utiliti test on component. i want a testable and predictable code base. not massi one.
+
+#### Actions & Commands
+
+- Installed `react-hook-form@7.93.0` in `apps/web` (`bun add --cwd apps/web react-hook-form`).
+- Configured Vitest jsdom environment (`apps/web/vitest.config.ts`, `apps/web/src/test/setup.ts`).
+- Built clean, DRY, JSDoc-documented frontend architecture in `apps/web/src/`:
+  - Types & mock seed: `types/cold-chain.ts`, `mocks/seed-data.ts` (SRS Appendix G `TRK-01`..`TRK-06`, `48/86` reserved, `38` healthy free).
+  - Pure utilities & Zustand store: `lib/fleet-metrics.ts`, `stores/useConsoleStore.ts`.
+  - Reusable shadcn-style UI primitives: `components/ui/{badge,progress,status-banner,modal-dialog,side-drawer}.tsx`.
+  - Domain components: `components/console/{FleetKpiRow,TruckCard,DemoToolsBar,IncidentRescuePanel,AuditTrailPanel,BookingDrawer,PartialRescueConfirmDialog}.tsx` and updated `components/header.tsx`.
+  - Pages & centralized routing: `pages/{ConsolePage,ShipmentsPage,SystemHealthPage,NotFoundPage}.tsx`, `routes/index.tsx`, `router.tsx` (removed starter `routes/home.tsx`).
+  - Utility & component tests: `lib/__tests__/fleet-metrics.test.ts`, `components/console/__tests__/ConsoleFlow.test.tsx`, `pages/__tests__/SecondaryPages.test.tsx`.
+- Verified with `bun run test`, `CI=true NX_DAEMON=false bun run check-types`, `bun run --filter web build`, and `wc -l` (max component size: 283 lines).
+
+---
+
+### Prompt 11 (User)
+
+> the design is not close to my stich design. make 100% accurate design acording to stich...
+
+#### Actions & Commands
+
+- Downloaded exact Stitch HTML via `stitch:download_file` for `Main Console (Light & Dark)`, `New Booking Drawer`, `Shipments`, and `System Health`.
+- Applied exact Stitch design tokens in `apps/web/index.html` and `apps/web/src/index.css`:
+  - Fonts: `IBM Plex Sans Condensed` (headings/titles) + `IBM Plex Sans` (body/labels/tabular numbers).
+  - Light palette: `#EEF2F5` background, `#FFFFFF` surface, `#12263A` ink, `#52667A` muted, `#CBD5DF` line, `#0B5CAD` primary, `#0F766E` chilled, `#4338CA` frozen, `#B45309` warning, `#B91C1C` danger, `#15803D` success.
+  - Dark palette: `#0B1219` background, `#131E29` surface, `#E6EDF3` ink, `#94A3B8` muted, `#263545` line, `#3898FF` primary, `#2DD4BF` chilled, `#818CF8` frozen, `#FBBF24` warning, `#F87171` danger, `#4ADE80` success.
+  - Radii: `4px` (`rounded-sm`) and `8px` (`rounded-md`).
+- Rebuilt components and pages to match the Stitch HTML 100%:
+  - `ModeToggle`: Stitch sliding pill Light/Dark switch.
+  - `Header`: Sticky bar with logo, nav pills, live status badge, pill toggle, `Reset demo`, and `New booking`.
+  - `PalletStrip` (`components/console/PalletStrip.tsx`): Discrete square pallet blocks (`chilled` teal, `frozen` indigo, red SVG diagonal hatch for `FAILED` compartments).
+  - `ConsolePage`: Exact 12-column Bento Grid (Row 1: 8-col 3 KPI tiles + 4-col Demo tools; Row 2: 8-col Fleet 2×3 grid with legend + 4-col 2-row Incidents; Row 3: 8-col 4-column Audit timeline table).
+  - `BookingDrawer`: Two large Temperature Zone choice cards (`Chilled 2–8°C` / `Frozen -20°C`), `"Where your pallets would go"` preview box, and `"Book pallets"` CTA.
+  - `ShipmentsPage`: 8/4 split with search, colored status filter chips, table, and right-hand vertical Status Timeline panel.
+  - `SystemHealthPage`: 12-column Bento layout with 3 service tiles + Worker tile, 2×2 Queues & workers grid, and Failed jobs panel.
+- Verified with `bun run --filter web test`, `CI=true NX_DAEMON=false bun run check-types`, `bun run --filter web build`, and `wc -l`.

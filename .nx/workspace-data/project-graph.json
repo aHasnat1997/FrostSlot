@@ -16555,6 +16555,11 @@
       },
       {
         "source": "web",
+        "target": "npm:react-hook-form@7.93.0",
+        "type": "static"
+      },
+      {
+        "source": "web",
         "target": "npm:react-router@8.5.5",
         "type": "static"
       },
@@ -26891,5 +26896,5 @@
   },
   "version": "6.0",
   "errors": [],
-  "computedAt": 1797504238826
+  "computedAt": 1797587331101
 }

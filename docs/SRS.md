@@ -8,20 +8,23 @@ Version 1.0 · December 17, 2026 · IEEE 830 structure
 Defines what FrostSlot shall do. Audience: the developer, the AI coding agent and the rajtech evaluators. Every test traces to an ID here.
 
 ### 1.2 Scope
-FrostSlot is a B2B platform that allocates temperature-controlled pallet slots on refrigerated trucks and re-allocates cargo when a truck fails. This release is a prototype of the core logic.
+FrostSlot is a B2B platform that allocates temperature-controlled pallet slots on refrigerated trucks and re-allocates cargo when a truck compartment fails. This release is a prototype of the core logic.
+
+**Out of scope:** Authentication/RBAC (CON-02) and a truck detail page.
 
 ### 1.3 Definitions
 
 | Term | Meaning |
 |---|---|
 | Zone | FROZEN (-20°C) or CHILLED (2-8°C) |
-| Compartment | The part of one truck that holds one zone, measured in pallets |
+| Compartment | The part of one truck that holds one zone, measured in pallets, with status `HEALTHY` or `FAILED` |
 | Lane | Origin hub to destination hub |
 | Shipment | One partner's cargo of N pallets, one zone, one lane |
 | Allocation | Pallets of a shipment placed in one compartment |
 | Spoilage deadline | Latest time cargo can arrive and remain usable |
-| Incident | An open disruption on one truck |
-| Rescue plan | Proposed moves from a failed truck to other trucks |
+| Incident | An open disruption on one truck compartment (truck + zone) |
+| Rescue plan | Proposed moves from a failed compartment to other healthy compartments |
+| Spare slots left | Free compatible slots remaining on the receiving trucks after the move |
 | Outbox | Database table of events waiting to be published to the queue |
 
 ### 1.4 References
@@ -64,7 +67,7 @@ Redis, BullMQ and the other products in CON-06 are design choices. The brief doe
 ### 2.5 Assumptions
 The brief does not state these. List them in the README.
 - A shipment may be split across trucks on the same lane and zone.
-- New bookings are accepted only before a truck departs.
+- New bookings are accepted only before a truck departs; departed trucks can still receive rescue cargo.
 - Travel time is straight-line distance at a fixed average speed.
 - A plan can be overridden only before cargo pickup.
 - One region, one pallet size.
@@ -84,10 +87,10 @@ Priority: M = must, S = should, C = could.
 | `POST /api/incidents/:id/pickup` | 200 | 409 wrong state |
 | `GET /api/trucks`, `GET /api/incidents/:id`, `GET /api/health` | 200 | 404 |
 
-The console calls tRPC procedures that use the same services as REST.
+The console calls tRPC procedures that use the same services as REST. Availability results (`GET /api/trucks`) include an ETA per truck.
 
 Booking body: `{ originHub, destinationHub, zone, pallets, spoilageDeadline }`.
-Alert body: `{ eventId, truckId, type: "COOLING_FAILURE" | "DELAY", delayMinutes?, occurredAt }`.
+Alert body: `{ eventId, truckId, zone?, type: "COOLING_FAILURE" | "DELAY", delayMinutes?, occurredAt }` (`zone` required for `COOLING_FAILURE`).
 
 ### 3.2 Functional requirements
 
@@ -95,7 +98,7 @@ Alert body: `{ eventId, truckId, type: "COOLING_FAILURE" | "DELAY", delayMinutes
 |---|---|---|
 | FR-INV-01 | keep capacity and reserved pallets for each compartment | M |
 | FR-INV-02 | never let reserved pallets exceed capacity or fall below zero | M |
-| FR-BKG-01 | allocate pallets only to a matching lane and zone on a healthy, undeparted truck that arrives before the deadline | M |
+| FR-BKG-01 | allocate pallets only to a matching lane and zone on an undeparted truck with a healthy compartment that arrives before the deadline | M |
 | FR-BKG-02 | split a shipment across compartments when one is not enough | M |
 | FR-BKG-03 | book all pallets of a shipment or none | M |
 | FR-BKG-04 | reject a booking with too little capacity and change no data | M |
@@ -109,21 +112,24 @@ Alert body: `{ eventId, truckId, type: "COOLING_FAILURE" | "DELAY", delayMinutes
 | FR-ALT-01 | store an alert and its outbox event in one transaction before answering 202 | M |
 | FR-ALT-02 | publish outbox events to the queue at least once | M |
 | FR-ALT-03 | retry a failed job with backoff, then move it to a dead-letter queue | M |
-| FR-ALT-04 | keep one open incident per truck | M |
-| FR-ALT-05 | block new bookings on a truck with a cooling failure | M |
-| FR-PLN-01 | propose only compatible, healthy compartments that can meet the deadline | M |
-| FR-PLN-02 | return up to three ranked plans with an explanation each | M |
+| FR-ALT-04 | keep one open incident per truck and zone | M |
+| FR-ALT-05 | block new bookings and rescues on a compartment with a cooling failure; leave the truck's other healthy compartment usable as a rescue target | M |
+| FR-PLN-01 | propose only compatible, healthy compartments that can meet the deadline (departed trucks may receive rescue cargo; a failed compartment is excluded while the truck's other compartment stays usable) | M |
+| FR-PLN-02 | return up to three ranked plans with an explanation each, showing trucks used, pallet counts, "transfer done by" time (illustrative), spare slots left, full or partial status, and stranded count | M |
 | FR-PLN-03 | rank plans locally with no paid key | M |
 | FR-PLN-04 | discard advisor output that fails schema or rule validation | M |
-| FR-PLN-05 | report stranded pallets when full rescue is impossible | M |
-| FR-DSP-01 | move cargo only after a dispatcher approves | M |
+| FR-PLN-05 | offer partial plans and report stranded pallets only when full rescue is impossible | M |
+| FR-DSP-01 | move cargo only after a dispatcher approves; moving cargo does not change total reserved pallets | M |
 | FR-DSP-02 | revalidate capacity, zone and deadline at approval | M |
 | FR-DSP-03 | accept exactly one of competing decisions on the same version | M |
 | FR-DSP-04 | replace an approved plan atomically before pickup | S |
 | FR-DSP-05 | require explicit confirmation for a partial rescue | M |
+| FR-SHP-01 | transition shipment states (`BOOKED`, `AT_RISK`, `RESCUE_APPROVED`, `RESCUED`, `STRANDED`) in the same transaction as the decision; never store a rejected booking | M |
 | FR-AUD-01 | write an audit event in the same transaction as each decision | M |
 | FR-UI-01 | show fleet capacity, incidents, plans and audit history, refreshed within 3 s | M |
-| FR-UI-02 | provide demo actions: flash surge, retry storm, break truck, competing approval, reset | M |
+| FR-UI-02 | provide Demo tools actions: flash surge, retry storm, break truck, competing approval, reset | M |
+| FR-UI-03 | preview in the booking drawer which trucks would receive pallets, their free slots and arrival time, and warn when no truck can meet the deadline | S |
+| FR-UI-04 | provide a System page showing services, queues (`alert-processing`, `rescue-planning`, `outbox-relay`, `dead-letter`), and failed jobs with retry (lowest priority) | C |
 
 ### 3.3 Performance requirements
 These are targets to measure on the development machine, not proven results.
@@ -153,7 +159,7 @@ These are targets to measure on the development machine, not proven results.
 | NFR-OPS-01 | Logs are structured and carry a request ID |
 
 ### 3.6 Database
-Tables: Hub, Truck, Compartment, Shipment, Allocation, IdempotencyKey, Alert, Outbox, Incident, RescuePlan, AuditEvent. Unique: `(partnerId, key)`, `Alert.eventId`, one open incident per truck, one active approved plan per incident.
+Tables: Hub, Truck, Compartment (with `status`: `HEALTHY` | `FAILED`), Shipment, Allocation, IdempotencyKey, Alert, Outbox, Incident, RescuePlan, AuditEvent. Unique: `(partnerId, key)`, `Alert.eventId`, one open incident per truck and zone, one active approved plan per incident.
 
 ## 4. Appendices
 
@@ -190,8 +196,39 @@ flowchart LR
   Q --> DLQ[Dead letter]
 ```
 
+A `COOLING_FAILURE` alert includes `zone`, sets that compartment's status to `FAILED` (blocking new bookings and rescues on it while leaving the truck's other compartment usable), and creates at most one open incident per `(truck, zone)`.
+
 ### D. Traceability
 See the matrix at the end of `TEST-PLAN.md`.
 
 ### E. Why bookings are not queued
 A partner needs an immediate all-or-nothing answer, so booking stays synchronous. The queue absorbs alert bursts and planning work.
+
+### F. Shipment states
+
+```mermaid
+stateDiagram-v2
+  [*] --> BOOKED: booking accepted
+  BOOKED --> AT_RISK: compartment failure / delay alert
+  AT_RISK --> RESCUE_APPROVED: rescue approved
+  AT_RISK --> STRANDED: partial rescue (unmoved pallets) or NO_CAPACITY
+  RESCUE_APPROVED --> RESCUED: pickup completed
+```
+
+A rejected booking is never stored. State transitions occur in the same transaction as the triggering event or dispatcher decision (FR-SHP-01).
+
+### G. Demo seed and clock
+Seed timestamps are computed relative to startup time `T` (offsets in minutes). Default booking deadline in the demo is `23:00`.
+
+| Truck | Departure | Chilled | Frozen | Destination |
+|---|---|---|---|---|
+| `TRK-01` | departed `T-41` | `4/10` | `4/6` | Chattogram |
+| `TRK-02` | departs `T+204` | `5/8` | `2/6` | Khulna |
+| `TRK-03` | departed `T-56` | `8/8` | `4/4` | Chattogram |
+| `TRK-04` | departed `T-31` | `4/8` | `5/6` | Chattogram |
+| `TRK-05` | departs `T+144` | `2/10` | `6/6` | Sylhet |
+| `TRK-06` | departs `T+294` | `3/8` | `1/6` | Chattogram |
+
+- Totals: `48 / 86` reserved; healthy free capacity at start: `38` slots.
+- `TRK-03` chilled cargo spoilage deadline: `T+38 min`.
+- `TRK-04` frozen cargo spoilage deadline: `T+21 min`.
