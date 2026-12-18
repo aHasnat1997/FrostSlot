@@ -1,5 +1,5 @@
 {
-  "key": "14233057688052790069",
+  "key": "689025011220368463",
   "data": [
     {
       "source": "npm:@asamuzakjp/css-color@5.1.11",
@@ -5507,6 +5507,36 @@
       "type": "static"
     },
     {
+      "source": "npm:bullmq@5.81.6",
+      "target": "npm:cron-parser@4.9.0",
+      "type": "static"
+    },
+    {
+      "source": "npm:bullmq@5.81.6",
+      "target": "npm:ioredis@5.11.1",
+      "type": "static"
+    },
+    {
+      "source": "npm:bullmq@5.81.6",
+      "target": "npm:msgpackr@2.0.5",
+      "type": "static"
+    },
+    {
+      "source": "npm:bullmq@5.81.6",
+      "target": "npm:node-abort-controller@3.1.1",
+      "type": "static"
+    },
+    {
+      "source": "npm:bullmq@5.81.6",
+      "target": "npm:semver@7.8.5",
+      "type": "static"
+    },
+    {
+      "source": "npm:bullmq@5.81.6",
+      "target": "npm:tslib@2.8.1",
+      "type": "static"
+    },
+    {
       "source": "npm:bun-types@1.4.5",
       "target": "npm:@types/node@26.6.12",
       "type": "static"
@@ -5714,6 +5744,11 @@
     {
       "source": "npm:cors@2.8.6",
       "target": "npm:vary@1.1.2",
+      "type": "static"
+    },
+    {
+      "source": "npm:cron-parser@4.9.0",
+      "target": "npm:luxon@3.7.2",
       "type": "static"
     },
     {
@@ -6117,8 +6152,8 @@
       "type": "static"
     },
     {
-      "source": "npm:fast-check@3.23.2",
-      "target": "npm:pure-rand@6.1.0",
+      "source": "npm:fast-check@4.11.1",
+      "target": "npm:pure-rand@8.4.2",
       "type": "static"
     },
     {
@@ -6399,6 +6434,41 @@
     {
       "source": "npm:iconv-lite@0.7.3",
       "target": "npm:safer-buffer@2.1.2",
+      "type": "static"
+    },
+    {
+      "source": "npm:ioredis@5.11.1",
+      "target": "npm:@ioredis/commands@1.10.0",
+      "type": "static"
+    },
+    {
+      "source": "npm:ioredis@5.11.1",
+      "target": "npm:cluster-key-slot@1.1.1",
+      "type": "static"
+    },
+    {
+      "source": "npm:ioredis@5.11.1",
+      "target": "npm:debug@4.4.3",
+      "type": "static"
+    },
+    {
+      "source": "npm:ioredis@5.11.1",
+      "target": "npm:denque@2.1.0",
+      "type": "static"
+    },
+    {
+      "source": "npm:ioredis@5.11.1",
+      "target": "npm:redis-errors@1.2.0",
+      "type": "static"
+    },
+    {
+      "source": "npm:ioredis@5.11.1",
+      "target": "npm:redis-parser@3.0.0",
+      "type": "static"
+    },
+    {
+      "source": "npm:ioredis@5.11.1",
+      "target": "npm:standard-as-callback@2.1.0",
       "type": "static"
     },
     {
@@ -6692,6 +6762,46 @@
       "type": "static"
     },
     {
+      "source": "npm:msgpackr@2.0.5",
+      "target": "npm:msgpackr-extract@3.0.7",
+      "type": "static"
+    },
+    {
+      "source": "npm:msgpackr-extract@3.0.7",
+      "target": "npm:node-gyp-build-optional-packages@5.2.2",
+      "type": "static"
+    },
+    {
+      "source": "npm:msgpackr-extract@3.0.7",
+      "target": "npm:@msgpackr-extract/msgpackr-extract-darwin-arm64@3.0.7",
+      "type": "static"
+    },
+    {
+      "source": "npm:msgpackr-extract@3.0.7",
+      "target": "npm:@msgpackr-extract/msgpackr-extract-darwin-x64@3.0.7",
+      "type": "static"
+    },
+    {
+      "source": "npm:msgpackr-extract@3.0.7",
+      "target": "npm:@msgpackr-extract/msgpackr-extract-linux-arm@3.0.7",
+      "type": "static"
+    },
+    {
+      "source": "npm:msgpackr-extract@3.0.7",
+      "target": "npm:@msgpackr-extract/msgpackr-extract-linux-arm64@3.0.7",
+      "type": "static"
+    },
+    {
+      "source": "npm:msgpackr-extract@3.0.7",
+      "target": "npm:@msgpackr-extract/msgpackr-extract-linux-x64@3.0.7",
+      "type": "static"
+    },
+    {
+      "source": "npm:msgpackr-extract@3.0.7",
+      "target": "npm:@msgpackr-extract/msgpackr-extract-win32-x64@3.0.7",
+      "type": "static"
+    },
+    {
       "source": "npm:multer@2.5.0",
       "target": "npm:append-field@1.0.0",
       "type": "static"
@@ -6764,6 +6874,11 @@
     {
       "source": "npm:next-themes@0.4.6",
       "target": "npm:react-dom@19.2.8",
+      "type": "static"
+    },
+    {
+      "source": "npm:node-gyp-build-optional-packages@5.2.2",
+      "target": "npm:detect-libc@2.1.2",
       "type": "static"
     },
     {
@@ -8114,6 +8229,11 @@
     {
       "source": "npm:redent@3.0.0",
       "target": "npm:strip-indent@3.0.0",
+      "type": "static"
+    },
+    {
+      "source": "npm:redis-parser@3.0.0",
+      "target": "npm:redis-errors@1.2.0",
       "type": "static"
     },
     {

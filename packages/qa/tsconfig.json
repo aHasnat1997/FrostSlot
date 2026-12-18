@@ -1,0 +1,9 @@
+{
+  "extends": "@FrostSlot/config/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
+  },
+  "include": ["lib/**/*.ts", "test/**/*.ts"]
+}

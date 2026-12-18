@@ -13,6 +13,7 @@
   "dependencies": {
     "@FrostSlot/api": "workspace:*",
     "@FrostSlot/db": "workspace:*",
+    "@FrostSlot/domain": "workspace:*",
     "@FrostSlot/env": "workspace:*",
     "@hono/trpc-server": "^0.4.2",
     "@nestjs/common": "^11.2.1",
@@ -21,15 +22,19 @@
     "@trpc/server": "catalog:",
     "dotenv": "catalog:",
     "express": "^5.2.1",
+    "ioredis": "^5.8.0",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@FrostSlot/config": "workspace:*",
+    "@FrostSlot/qa": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/bun": "catalog:",
     "@types/express": "^5.0.6",
+    "@types/pg": "^8.23.1",
     "@vitest/coverage-v8": "catalog:",
     "@vitest/ui": "catalog:",
     "jsdom": "catalog:",

@@ -228,3 +228,46 @@
   - `ShipmentsPage`: 8/4 split with search, colored status filter chips, table, and right-hand vertical Status Timeline panel.
   - `SystemHealthPage`: 12-column Bento layout with 3 service tiles + Worker tile, 2×2 Queues & workers grid, and Failed jobs panel.
 - Verified with `bun run --filter web test`, `CI=true NX_DAEMON=false bun run check-types`, `bun run --filter web build`, and `wc -l`.
+
+---
+
+### Prompt 12–13 (User)
+
+> QA Phase 0 plan prompt + ADDITION: Update `docs/DATABASE.md` and `docs/DESIGN.md` to align with settled decisions and `docs/frostslot-schema.sql`, then show the diff summary.
+
+#### Actions & Commands
+
+- Produced Phase 0 QA plan (problem summary, proposed Nx QA layout, application seams, doc contradictions/gaps, and open questions `(a)`–`(e)`).
+- Updated `docs/DATABASE.md`:
+  - Renamed `shipment.spoilage_deadline` -> `deliver_by` everywhere (ERD, DDL, index, SQL 6.1 & 6.4); added `shipment.external_ref` + `UNIQUE (partner_id, external_ref)`.
+  - Added `alert.hold_minutes` (`holdMinutes`) and documented `incident.spoilage_deadline = occurred_at + holdMinutes`.
+  - Updated 6.1 booking SQL (`400` missing `Idempotency-Key`, `409 DUPLICATE_EXTERNAL_REF`, `eta <= $deliver_by`), 6.4 approval revalidation (`transfer_done_by <= incident.spoilage_deadline`, per-shipment `eta <= deliver_by`), and second-transaction conflict audit (`RESCUE_CONFLICT`, `RESCUE_STALE`, `OVERRIDE_BLOCKED` with `audit_seq`).
+  - Kept compartment-scoped failures and Invariants 1–3; added `TC-DB-09` and `TC-DB-10`; cleared resolved open points in Section 13.
+- Updated `docs/DESIGN.md`:
+  - Replaced two-column console layout with the Bento Grid layout, listed screens in scope (`Console`, `New booking drawer`, `Shipments`, `System`) and out of scope (`Truck detail`), and added Stitch reference disclaimer.
+  - Renamed `"Test lab"` -> `"Demo tools"`, changed drawer deadline label to `"Deliver by"`, added Shipments statuses and all booking/incident/outage UI states, added `data-testid="audit-conflict"`, `aria-live="polite"`, red countdown under 10m, loading skeletons, and computed totals rule.
+- Audited with `grep -rn -iE "test lab|failed truck|spoilage_deadline" docs/DATABASE.md docs/DESIGN.md`.
+
+---
+
+### Prompt 14 (User)
+
+> begin Phase 1
+
+#### Actions & Commands
+
+- Created isolated test infrastructure `compose.test.yml` (`postgres:16-alpine` on port `5433`, `redis:7-alpine` on port `6380` with healthchecks).
+- Created `@FrostSlot/qa` workspace package (`qa/package.json`, `qa/tsconfig.json`, `qa/vitest.config.ts`) and added `qa:infra:up`, `qa:infra:down`, `qa:harness` scripts to root `package.json`; ran `bun install`.
+- Built Phase 1 QA harness modules under `qa/lib/`:
+  - `env.ts` (`TEST_DATABASE_URL`, `TEST_REDIS_URL`)
+  - `clock.ts` (`TestClock` with `set`, `advanceMinutes`, `advanceSeconds`, `reset`)
+  - `db.ts` (`createTestPool`, `resetDatabaseSchema`, `loadDemoSeed` using `docs/frostslot-schema.sql` & `docs/frostslot-seed.sql`)
+  - `fleet-factory.ts` (`FleetFactory` for hubs, lanes, partners, trucks, trips, compartments, transactional shipments + allocations)
+  - `invariants.ts` (`assertInvariants` + `InvariantViolationError` checking compartment bounds, `reserved = ACTIVE allocations`, non-`STRANDED` placement, 1 open incident per compartment, 1 approved plan per incident, contiguous `audit_event.seq`)
+  - `fault-injection.ts` (PostgreSQL `BEFORE INSERT` fault triggers on Nth `allocation` insert and `audit_event` insert)
+  - `burst.ts` (`burst(n, makeRequest)` with microtask barrier, `startSpreadMs`, `p50Ms`, `p95Ms`, `maxMs`)
+  - `inspectors.ts` (`createRedisInspector` with `ioredis` + `poisonAvailability`, `createQueueInspector` with `bullmq`)
+- Wrote and ran 7 real-infrastructure harness self-tests in `qa/test/harness.test.ts` (`HARNESS-01`..`HARNESS-07`):
+  - `docker compose -f compose.test.yml up -d --wait` (healthy)
+  - `bun run qa:harness` (`7 passed (7)`)
+  - `CI=true NX_DAEMON=false bun run check-types` (all 6 projects passed, including `@FrostSlot/qa`)

@@ -1,0 +1,388 @@
+// FrostSlot ERD (PostgreSQL 16). Paste into dbdiagram.io.
+// Generated from frostslot-schema.sql. Partial-index conditions, generated columns,
+// the audit trigger and partitioning are shown as notes, because DBML cannot express them.
+
+Enum "zone" {
+  "CHILLED"
+  "FROZEN"
+}
+
+Enum "health" {
+  "HEALTHY"
+  "FAILED"
+}
+
+Enum "trip_status" {
+  "SCHEDULED"
+  "EN_ROUTE"
+  "COMPLETED"
+  "CANCELLED"
+}
+
+Enum "shipment_status" {
+  "BOOKED"
+  "AT_RISK"
+  "RESCUE_APPROVED"
+  "RESCUED"
+  "STRANDED"
+}
+
+Enum "alloc_status" {
+  "ACTIVE"
+  "MOVED"
+  "RELEASED"
+}
+
+Enum "incident_status" {
+  "OPEN"
+  "AWAITING_APPROVAL"
+  "APPROVED"
+  "COMPLETED"
+  "NO_CAPACITY"
+}
+
+Enum "plan_status" {
+  "PROPOSED"
+  "APPROVED"
+  "SUPERSEDED"
+  "STALE"
+}
+
+Table "hub" {
+  "id" smallint [pk, increment]
+  "code" text [unique, not null]
+  "name" text [not null]
+  "lat" numeric(9,6) [not null]
+  "lng" numeric(9,6) [not null]
+}
+
+Table "lane" {
+  "id" smallint [pk, increment]
+  "origin_hub_id" smallint [not null]
+  "destination_hub_id" smallint [not null]
+  "distance_km" int [not null, check: `distance_km > 0`]
+
+  Checks {
+    `origin_hub_id <> destination_hub_id`
+  }
+
+  Indexes {
+    (origin_hub_id, destination_hub_id) [unique]
+  }
+}
+
+Table "partner" {
+  "id" int [pk, increment]
+  "code" text [unique, not null]
+  "name" text [not null]
+  "rate_limit_per_sec" int [not null, check: `rate_limit_per_sec > 0`, default: 50]
+}
+
+Table "truck" {
+  "id" int [pk, increment]
+  "code" text [unique, not null]
+}
+
+Table "trip" {
+  Note: 'One run of a truck on a lane. Capacity belongs to the trip, never to the truck.'
+
+  "id" bigint [pk, increment]
+  "truck_id" int [not null]
+  "lane_id" smallint [not null]
+  "departs_at" timestamptz [not null]
+  "eta" timestamptz [not null]
+  "delay_minutes" int [not null, check: `delay_minutes >= 0`, default: 0]
+  "status" trip_status [not null, default: 'SCHEDULED']
+
+  Checks {
+    `eta > departs_at`
+  }
+
+  Indexes {
+    (truck_id, departs_at) [unique]
+    (id, lane_id) [unique]
+    (lane_id, departs_at) [name: "ix_trip_bookable", note: 'partial: only status SCHEDULED']
+  }
+}
+
+Table "trip_compartment" {
+  Note: 'HOT TABLE. One row per trip and zone. Locked with SELECT FOR UPDATE in ascending id order. CHECK (reserved BETWEEN 0 AND capacity) is the oversell guard.'
+
+  "id" bigint [pk, increment]
+  "trip_id" bigint [not null]
+  "lane_id" smallint [not null]
+  "zone" zone [not null]
+  "capacity" smallint [not null, check: `capacity > 0`]
+  "reserved" smallint [not null, default: 0]
+  "health" health [not null, default: 'HEALTHY']
+  "version" int [not null, default: 0]
+
+  Checks {
+    `reserved BETWEEN 0 AND capacity`
+  }
+
+  Indexes {
+    (trip_id, zone) [unique]
+    (id, zone, lane_id) [unique]
+  }
+}
+
+Table "shipment" {
+  "id" bigint [pk, increment]
+  "code" text [unique, not null, default: `'SHP-'||nextval('shipment_code_seq')`]
+  "partner_id" int [not null]
+  "lane_id" smallint [not null]
+  "zone" zone [not null]
+  "pallets" smallint [not null, check: `pallets > 0`]
+  "spoilage_deadline" timestamptz [not null]
+  "status" shipment_status [not null, default: 'BOOKED']
+  "booked_at" timestamptz [not null]
+  "version" int [not null, default: 0]
+
+  Indexes {
+    (id, zone, lane_id) [unique]
+    (partner_id, booked_at [desc]) [name: "ix_shipment_partner"]
+    (status, spoilage_deadline) [name: "ix_shipment_risk", note: 'partial: only AT_RISK and STRANDED']
+  }
+}
+
+Table "allocation" {
+  Note: 'Cargo placement with history. A rescue closes the old row (MOVED) and inserts a new one. Composite foreign keys force the same zone and lane as both shipment and compartment.'
+
+  "id" bigint [pk, increment]
+  "shipment_id" bigint [not null]
+  "trip_compartment_id" bigint [not null]
+  "zone" zone [not null]
+  "lane_id" smallint [not null]
+  "pallets" smallint [not null, check: `pallets > 0`]
+  "status" alloc_status [not null, default: 'ACTIVE']
+  "created_by_plan_id" bigint
+  "moved_from_id" bigint
+  "created_at" timestamptz [not null]
+  "closed_at" timestamptz
+
+  Checks {
+    `(status = 'ACTIVE') = (closed_at IS NULL)`
+  }
+
+  Indexes {
+    shipment_id [name: "ix_alloc_shipment"]
+    trip_compartment_id [name: "ix_alloc_active", note: 'partial: only ACTIVE allocations']
+  }
+}
+
+Table "idempotency_key" {
+  Note: 'The primary key is the lock. Insert with ON CONFLICT DO NOTHING inside the booking transaction. Expired rows are deleted in batches.'
+
+  "partner_id" int [not null]
+  "key" text [not null]
+  "request_hash" text [not null]
+  "response_status" smallint
+  "response_body" jsonb
+  "shipment_id" bigint
+  "created_at" timestamptz [not null]
+  "expires_at" timestamptz [not null]
+
+  Indexes {
+    (partner_id, key) [pk]
+    expires_at [name: "ix_idem_expiry"]
+  }
+}
+
+Table "incident" {
+  Note: 'version guards dispatcher decisions. audit_seq numbers audit entries per incident, assigned under the incident row lock.'
+
+  "id" bigint [pk, increment]
+  "trip_compartment_id" bigint [not null]
+  "kind" text [not null, check: `kind IN ('COOLING_FAILURE', 'DELAY')`]
+  "status" incident_status [not null, default: 'OPEN']
+  "version" int [not null, default: 0]
+  "audit_seq" int [not null, default: 0]
+  "spoilage_deadline" timestamptz [not null]
+  "opened_at" timestamptz [not null]
+  "resolved_at" timestamptz
+
+  Indexes {
+    trip_compartment_id [name: "uq_incident_open", note: 'UNIQUE only where status is not COMPLETED (one open incident per compartment)']
+  }
+}
+
+Table "alert" {
+  "id" bigint [pk, increment]
+  "event_id" text [unique, not null]
+  "trip_compartment_id" bigint [not null]
+  "incident_id" bigint
+  "type" text [not null, check: `type IN ('COOLING_FAILURE', 'DELAY')`]
+  "delay_minutes" int
+  "occurred_at" timestamptz [not null]
+  "received_at" timestamptz [not null]
+  "payload" jsonb [not null]
+
+  Indexes {
+    incident_id [name: "ix_alert_incident"]
+  }
+}
+
+Table "rescue_plan" {
+  "id" bigint [pk, increment]
+  "incident_id" bigint [not null]
+  "generation" int [not null, default: 1]
+  "rank" smallint [not null, check: `rank BETWEEN 1 AND 3`]
+  "strategy" text [not null]
+  "advisor" text [not null, default: 'RULES']
+  "pallets_total" smallint [not null]
+  "pallets_placed" smallint [not null]
+  "pallets_stranded" smallint [note: 'generated: pallets_total - pallets_placed']
+  "full_rescue" boolean [note: 'generated: pallets_total = pallets_placed']
+  "done_by" timestamptz [not null]
+  "spare_slots" smallint [not null]
+  "score" numeric(8,4)
+  "explanation" text [not null]
+  "status" plan_status [not null, default: 'PROPOSED']
+  "created_at" timestamptz [not null]
+
+  Checks {
+    `pallets_placed BETWEEN 0 AND pallets_total`
+  }
+
+  Indexes {
+    (incident_id, generation, rank) [unique]
+    incident_id [name: "uq_plan_approved", note: 'UNIQUE only where status is APPROVED (one approved plan per incident)']
+    (incident_id, status) [name: "ix_plan_incident"]
+  }
+}
+
+Table "rescue_plan_move" {
+  "id" bigint [pk, increment]
+  "plan_id" bigint [not null]
+  "from_allocation_id" bigint [not null]
+  "to_trip_compartment_id" bigint [not null]
+  "pallets" smallint [not null, check: `pallets > 0`]
+
+  Indexes {
+    (plan_id, from_allocation_id, to_trip_compartment_id) [unique]
+  }
+}
+
+Table "audit_event" {
+  Note: 'Append-only (trigger blocks UPDATE and DELETE). PARTITION BY RANGE (occurred_at), monthly.'
+
+  "id" bigint [increment]
+  "occurred_at" timestamptz [not null]
+  "incident_id" bigint
+  "shipment_id" bigint
+  "seq" int
+  "actor" text [not null]
+  "action" text [not null]
+  "outcome" text [not null]
+  "request_id" text
+  "details" jsonb [not null, default: '{}']
+
+  Indexes {
+    (id, occurred_at) [pk]
+    (incident_id, occurred_at) [name: "ix_audit_incident"]
+    (shipment_id, occurred_at) [name: "ix_audit_shipment"]
+  }
+}
+
+Table "outbox" {
+  Note: 'Transactional outbox. Relay reads unpublished rows with FOR UPDATE SKIP LOCKED and publishes to BullMQ. Delivery is at least once.'
+
+  "id" bigint [pk, increment]
+  "topic" text [not null]
+  "payload" jsonb [not null]
+  "created_at" timestamptz [not null]
+  "published_at" timestamptz
+
+  Indexes {
+    id [name: "ix_outbox_pending", note: 'partial: only unpublished rows']
+  }
+}
+
+Table "job_failure" {
+  Note: 'Durable copy of failed queue jobs, because Redis may be wiped.'
+
+  "id" bigint [pk, increment]
+  "queue" text [not null]
+  "job_id" text [not null]
+  "payload" jsonb [not null]
+  "error" text [not null]
+  "attempts" smallint [not null]
+  "failed_at" timestamptz [not null]
+  "retried_at" timestamptz
+}
+
+Ref:"hub"."id" < "lane"."origin_hub_id"
+
+Ref:"hub"."id" < "lane"."destination_hub_id"
+
+Ref:"truck"."id" < "trip"."truck_id"
+
+Ref:"lane"."id" < "trip"."lane_id"
+
+Ref:"trip".("id", "lane_id") < "trip_compartment".("trip_id", "lane_id")
+
+Ref:"partner"."id" < "shipment"."partner_id"
+
+Ref:"lane"."id" < "shipment"."lane_id"
+
+Ref:"allocation"."id" < "allocation"."moved_from_id"
+
+Ref:"shipment".("id", "zone", "lane_id") < "allocation".("shipment_id", "zone", "lane_id")
+
+Ref:"trip_compartment".("id", "zone", "lane_id") < "allocation".("trip_compartment_id", "zone", "lane_id")
+
+Ref:"partner"."id" < "idempotency_key"."partner_id"
+
+Ref:"shipment"."id" < "idempotency_key"."shipment_id"
+
+Ref:"trip_compartment"."id" < "incident"."trip_compartment_id"
+
+Ref:"trip_compartment"."id" < "alert"."trip_compartment_id"
+
+Ref:"incident"."id" < "alert"."incident_id"
+
+Ref:"incident"."id" < "rescue_plan"."incident_id"
+
+Ref "fk_alloc_plan":"rescue_plan"."id" < "allocation"."created_by_plan_id"
+
+Ref:"rescue_plan"."id" < "rescue_plan_move"."plan_id" [delete: cascade]
+
+Ref:"allocation"."id" < "rescue_plan_move"."from_allocation_id"
+
+Ref:"trip_compartment"."id" < "rescue_plan_move"."to_trip_compartment_id"
+
+Ref:"incident"."id" < "audit_event"."incident_id"
+
+Ref:"shipment"."id" < "audit_event"."shipment_id"
+
+TableGroup "1 Reference data" {
+  "hub"
+  "lane"
+  "partner"
+  "truck"
+}
+
+TableGroup "2 Trips and capacity" {
+  "trip"
+  "trip_compartment"
+}
+
+TableGroup "3 Bookings" {
+  "shipment"
+  "allocation"
+  "idempotency_key"
+}
+
+TableGroup "4 Incidents and rescue" {
+  "incident"
+  "alert"
+  "rescue_plan"
+  "rescue_plan_move"
+}
+
+TableGroup "5 Platform" {
+  "audit_event"
+  "outbox"
+  "job_failure"
+}

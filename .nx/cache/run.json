@@ -1,8 +1,8 @@
 {
   "run": {
     "command": "nx run-many -t check-types",
-    "startTime": "2026-12-18T07:47:02.518Z",
-    "endTime": "2026-12-18T07:47:05.885Z",
+    "startTime": "2026-12-18T11:24:26.770Z",
+    "endTime": "2026-12-18T11:24:31.928Z",
     "inner": false
   },
   "tasks": [
@@ -10,9 +10,9 @@
       "taskId": "@FrostSlot/domain:check-types",
       "target": "check-types",
       "projectName": "@FrostSlot/domain",
-      "hash": "7272466863609381553",
-      "startTime": "2026-12-18T07:47:02.521Z",
-      "endTime": "2026-12-18T07:47:03.174Z",
+      "hash": "3317568502392517706",
+      "startTime": "2026-12-18T11:24:26.773Z",
+      "endTime": "2026-12-18T11:24:28.074Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -21,9 +21,20 @@
       "taskId": "@FrostSlot/db:check-types",
       "target": "check-types",
       "projectName": "@FrostSlot/db",
-      "hash": "3908389246688203640",
-      "startTime": "2026-12-18T07:47:02.521Z",
-      "endTime": "2026-12-18T07:47:03.222Z",
+      "hash": "13118359218121453011",
+      "startTime": "2026-12-18T11:24:26.773Z",
+      "endTime": "2026-12-18T11:24:28.218Z",
+      "params": "",
+      "cacheStatus": "cache-miss",
+      "status": 0
+    },
+    {
+      "taskId": "@FrostSlot/qa:check-types",
+      "target": "check-types",
+      "projectName": "@FrostSlot/qa",
+      "hash": "10018860679040943000",
+      "startTime": "2026-12-18T11:24:26.773Z",
+      "endTime": "2026-12-18T11:24:28.972Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -32,9 +43,9 @@
       "taskId": "@FrostSlot/api:check-types",
       "target": "check-types",
       "projectName": "@FrostSlot/api",
-      "hash": "64735629209754250",
-      "startTime": "2026-12-18T07:47:03.232Z",
-      "endTime": "2026-12-18T07:47:03.723Z",
+      "hash": "2658269931435061831",
+      "startTime": "2026-12-18T11:24:28.228Z",
+      "endTime": "2026-12-18T11:24:29.002Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -43,9 +54,9 @@
       "taskId": "server:check-types",
       "target": "check-types",
       "projectName": "server",
-      "hash": "14939483194601089855",
-      "startTime": "2026-12-18T07:47:03.733Z",
-      "endTime": "2026-12-18T07:47:03.936Z",
+      "hash": "16944929518062915023",
+      "startTime": "2026-12-18T11:24:29.012Z",
+      "endTime": "2026-12-18T11:24:31.139Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -54,9 +65,9 @@
       "taskId": "web:check-types",
       "target": "check-types",
       "projectName": "web",
-      "hash": "5081423935922076317",
-      "startTime": "2026-12-18T07:47:03.733Z",
-      "endTime": "2026-12-18T07:47:05.875Z",
+      "hash": "4024733556192843917",
+      "startTime": "2026-12-18T11:24:29.012Z",
+      "endTime": "2026-12-18T11:24:31.918Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0

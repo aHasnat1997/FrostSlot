@@ -72,6 +72,12 @@ The brief does not state these. List them in the README.
 - A plan can be overridden only before cargo pickup.
 - One region, one pallet size.
 
+#### Test seams
+- `SEAM-01`: Domain logic and services accept an injectable `Clock` (`() => Date`) so tests never depend on wall-clock time.
+- `SEAM-02`: `POST /api/test/reset` resets PostgreSQL to the demo seed, flushes Redis keys, and drains BullMQ queues.
+- `SEAM-03`: `POST /api/test/clock` sets, advances, or resets the server and worker clock.
+- `SEAM-04`: `/api/test/*` endpoints are enabled only when `DEMO_MODE=true` and return `404` otherwise.
+
 ## 3. Specific requirements
 
 Priority: M = must, S = should, C = could.
@@ -80,7 +86,7 @@ Priority: M = must, S = should, C = could.
 
 | Endpoint | Success | Errors |
 |---|---|---|
-| `POST /api/bookings` (headers `Idempotency-Key`, `X-Partner-Id`) | 201 shipment with allocations | 400 invalid, 409 `INSUFFICIENT_CAPACITY`, 422 `KEY_REUSED`, 429 `RATE_LIMITED` |
+| `POST /api/bookings` (headers `Idempotency-Key`, `X-Partner-Id`) | 201 shipment with allocations | 400 invalid or missing `Idempotency-Key`, 409 `INSUFFICIENT_CAPACITY` or `DUPLICATE_EXTERNAL_REF`, 422 `KEY_REUSED`, 429 `RATE_LIMITED` |
 | `POST /api/alerts` | 202 accepted | 400 invalid, 404 unknown truck |
 | `POST /api/incidents/:id/approve` | 200 | 409 `VERSION_CONFLICT`, 409 `PLAN_STALE` |
 | `POST /api/incidents/:id/override` | 200 | 409 `VERSION_CONFLICT`, 409 `ALREADY_PICKED_UP` |
@@ -89,8 +95,8 @@ Priority: M = must, S = should, C = could.
 
 The console calls tRPC procedures that use the same services as REST. Availability results (`GET /api/trucks`) include an ETA per truck.
 
-Booking body: `{ originHub, destinationHub, zone, pallets, spoilageDeadline }`.
-Alert body: `{ eventId, truckId, zone?, type: "COOLING_FAILURE" | "DELAY", delayMinutes?, occurredAt }` (`zone` required for `COOLING_FAILURE`).
+Booking body: `{ originHub, destinationHub, zone, pallets, deliverBy, externalRef? }`.
+Alert body: `{ eventId, truckId, zone?, type: "COOLING_FAILURE" | "DELAY", delayMinutes?, holdMinutes?, occurredAt }` (`zone` and `holdMinutes` required for `COOLING_FAILURE`).
 
 ### 3.2 Functional requirements
 
@@ -230,5 +236,5 @@ Seed timestamps are computed relative to startup time `T` (offsets in minutes). 
 | `TRK-06` | departs `T+294` | `3/8` | `1/6` | Chattogram |
 
 - Totals: `48 / 86` reserved; healthy free capacity at start: `38` slots.
-- `TRK-03` chilled cargo spoilage deadline: `T+38 min`.
-- `TRK-04` frozen cargo spoilage deadline: `T+21 min`.
+- `TRK-03` chilled incident `holdMinutes = 38` (`incident.spoilage_deadline = T+38 min`).
+- `TRK-04` frozen incident `holdMinutes = 21` (`incident.spoilage_deadline = T+21 min`).

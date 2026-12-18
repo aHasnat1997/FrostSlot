@@ -1,9 +1,45 @@
 import { env } from "@FrostSlot/env/server";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
 
 import { PrismaClient } from "../prisma/generated/client";
 
-const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
-const prisma = new PrismaClient({ adapter });
+/**
+ * Creates an explicitly sized PostgreSQL connection pool for FrostSlot services.
+ *
+ * @param connectionString - PostgreSQL connection URI.
+ * @param max - Maximum simultaneous connections (default: `env.PG_POOL_MAX`).
+ */
+export function createDbPool(
+  connectionString = env.DATABASE_URL,
+  max = env.PG_POOL_MAX,
+): Pool {
+  return new Pool({
+    connectionString,
+    max,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 5_000,
+  });
+}
 
+/**
+ * Creates a Prisma 7 client bound to an explicit `pg.Pool` via `@prisma/adapter-pg`.
+ *
+ * @param pool - Shared `pg.Pool` instance.
+ */
+export function createPrismaClient(pool: Pool): PrismaClient {
+  const adapter = new PrismaPg(pool);
+  return new PrismaClient({
+    adapter,
+    transactionOptions: {
+      maxWait: 10_000,
+      timeout: 15_000,
+    },
+  });
+}
+
+const defaultPool = createDbPool();
+const prisma = createPrismaClient(defaultPool);
+
+export { Pool, PrismaClient };
 export default prisma;

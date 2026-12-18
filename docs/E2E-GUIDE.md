@@ -81,14 +81,17 @@ export { expect };
 | ID | Steps | Must assert |
 |---|---|---|
 | E2E-01 | Book a split shipment in the form | Both capacity bars and API data change |
-| E2E-02 | Book more than is free | Error shown, capacity unchanged |
-| E2E-03 | Run flash surge | 10 success shown, API invariant holds |
+| E2E-02 | Book more than is free | Exact error message shown in `role="status"`, capacity bars unchanged |
+| E2E-03 | Run flash surge | Booked equals free slots, 0 oversold, UI bars equal API |
 | E2E-04 | Break `TRK-03` chilled | Incident and plans within 60 s |
-| E2E-05 | Approve a plan | Cargo on new truck, audit entry, still there after reload |
-| E2E-06 | Two browsers approve different plans for `TRK-03` chilled | One success, one conflict, one audit entry |
-| E2E-07 | Run retry storm | One shipment |
+| E2E-05 | Approve a plan | Cargo on new truck, shipment statuses change, audit entry survives reload |
+| E2E-06 | Two browsers approve different plans for `TRK-03` chilled | One `Approved`, one `Conflict`, one audit approval |
+| E2E-07 | Run retry storm | One shipment, replay state shown |
 | E2E-08 | Break `TRK-04` frozen | One partial plan, `"3 pallets stranded"`, confirmation dialog required before approving |
-| E2E-09 | Submit a rejected booking | Exact error message shown in an element with `role="status"`, capacity bars unchanged |
+| E2E-09 | Target filled before approval | Stale plan banner shown and refreshed plans rendered |
+| E2E-10 | Break compartment with zero rescue capacity | `NO_CAPACITY` incident state shown |
+| E2E-11 | Override after cargo pickup | Override blocked (`409 ALREADY_PICKED_UP`) |
+| E2E-12 | Degraded mode: stop Redis from the test | Booking still works, restore Redis in `finally`, alert processed after restore |
 
 ## Example: competing dispatchers
 
@@ -139,7 +142,7 @@ test("E2E-06 only one dispatcher decision wins", async ({ browser, request }) =>
 The seed gives `TRK-03` chilled two full-rescue plans. Both pages must load the plan before either clicks, so they send the same version.
 
 ## Resilience check
-Run this as a script outside Playwright: stop Redis (`docker compose stop redis`), book through the API (expect 201), send an alert (expect 202), start Redis, then poll until the incident appears.
+Covered automatically in `E2E-12` (and runnable standalone): stop Redis (`docker compose stop redis`), book through the API (expect 201), send an alert (expect 202), restore Redis in `finally`, then poll until the incident appears.
 
 ## Done when
 - All scenarios pass 5 times in a row.

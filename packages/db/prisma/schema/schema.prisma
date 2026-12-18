@@ -1,10 +1,313 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../generated"
+  provider     = "prisma-client"
+  output       = "../generated"
   moduleFormat = "esm"
-  runtime = "bun"
+  runtime      = "bun"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum zone {
+  CHILLED
+  FROZEN
+}
+
+enum health {
+  HEALTHY
+  FAILED
+}
+
+enum trip_status {
+  SCHEDULED
+  EN_ROUTE
+  COMPLETED
+  CANCELLED
+}
+
+enum shipment_status {
+  BOOKED
+  AT_RISK
+  RESCUE_APPROVED
+  RESCUED
+  STRANDED
+}
+
+enum alloc_status {
+  ACTIVE
+  MOVED
+  RELEASED
+}
+
+enum incident_status {
+  OPEN
+  AWAITING_APPROVAL
+  APPROVED
+  COMPLETED
+  NO_CAPACITY
+}
+
+enum plan_status {
+  PROPOSED
+  APPROVED
+  SUPERSEDED
+  STALE
+}
+
+model hub {
+  id                Int    @id @default(autoincrement()) @db.SmallInt
+  code              String @unique
+  name              String
+  lat               Decimal @db.Decimal(9, 6)
+  lng               Decimal @db.Decimal(9, 6)
+  origin_lanes      lane[] @relation("origin_hub")
+  destination_lanes lane[] @relation("destination_hub")
+}
+
+model lane {
+  id                 Int    @id @default(autoincrement()) @db.SmallInt
+  origin_hub_id      Int    @db.SmallInt
+  destination_hub_id Int    @db.SmallInt
+  distance_km        Int
+
+  origin_hub      hub                @relation("origin_hub", fields: [origin_hub_id], references: [id])
+  destination_hub hub                @relation("destination_hub", fields: [destination_hub_id], references: [id])
+  trips           trip[]
+  shipments       shipment[]
+  compartments    trip_compartment[]
+  allocations     allocation[]
+
+  @@unique([origin_hub_id, destination_hub_id])
+}
+
+model partner {
+  id                 Int               @id @default(autoincrement())
+  code               String            @unique
+  name               String
+  rate_limit_per_sec Int               @default(50)
+  shipments          shipment[]
+  idempotency_keys   idempotency_key[]
+}
+
+model truck {
+  id    Int    @id @default(autoincrement())
+  code  String @unique
+  trips trip[]
+}
+
+model trip {
+  id            BigInt      @id @default(autoincrement())
+  truck_id      Int
+  lane_id       Int         @db.SmallInt
+  departs_at    DateTime    @db.Timestamptz
+  eta           DateTime    @db.Timestamptz
+  delay_minutes Int         @default(0)
+  status        trip_status @default(SCHEDULED)
+
+  truck        truck              @relation(fields: [truck_id], references: [id])
+  lane         lane               @relation(fields: [lane_id], references: [id])
+  compartments trip_compartment[]
+
+  @@unique([truck_id, departs_at])
+  @@unique([id, lane_id])
+}
+
+model trip_compartment {
+  id       BigInt @id @default(autoincrement())
+  trip_id  BigInt
+  lane_id  Int    @db.SmallInt
+  zone     zone
+  capacity Int    @db.SmallInt
+  reserved Int    @default(0) @db.SmallInt
+  health   health @default(HEALTHY)
+  version  Int    @default(0)
+
+  trip              trip               @relation(fields: [trip_id, lane_id], references: [id, lane_id])
+  lane              lane               @relation(fields: [lane_id], references: [id])
+  allocations       allocation[]
+  incidents         incident[]
+  alerts            alert[]
+  rescue_plan_moves rescue_plan_move[]
+
+  @@unique([trip_id, zone])
+  @@unique([id, zone, lane_id])
+}
+
+model shipment {
+  id           BigInt          @id @default(autoincrement())
+  code         String          @unique @default(dbgenerated("('SHP-'::text || nextval('shipment_code_seq'::regclass))"))
+  partner_id   Int
+  external_ref String?
+  lane_id      Int             @db.SmallInt
+  zone         zone
+  pallets      Int             @db.SmallInt
+  deliver_by   DateTime        @db.Timestamptz
+  status       shipment_status @default(BOOKED)
+  booked_at    DateTime        @db.Timestamptz
+  version      Int             @default(0)
+
+  partner          partner           @relation(fields: [partner_id], references: [id])
+  lane             lane              @relation(fields: [lane_id], references: [id])
+  allocations      allocation[]
+  idempotency_keys idempotency_key[]
+  audit_events     audit_event[]
+
+  @@unique([id, zone, lane_id])
+  @@unique([partner_id, external_ref])
+  @@index([partner_id, booked_at(sort: Desc)], map: "ix_shipment_partner")
+}
+
+model allocation {
+  id                  BigInt       @id @default(autoincrement())
+  shipment_id         BigInt
+  trip_compartment_id BigInt
+  zone                zone
+  lane_id             Int          @db.SmallInt
+  pallets             Int          @db.SmallInt
+  status              alloc_status @default(ACTIVE)
+  created_by_plan_id  BigInt?
+  moved_from_id       BigInt?
+  created_at          DateTime     @db.Timestamptz
+  closed_at           DateTime?    @db.Timestamptz
+
+  shipment         shipment           @relation(fields: [shipment_id, zone, lane_id], references: [id, zone, lane_id])
+  compartment      trip_compartment   @relation(fields: [trip_compartment_id, zone, lane_id], references: [id, zone, lane_id])
+  lane             lane               @relation(fields: [lane_id], references: [id])
+  created_by_plan  rescue_plan?       @relation(fields: [created_by_plan_id], references: [id])
+  moved_from       allocation?        @relation("alloc_move", fields: [moved_from_id], references: [id])
+  moved_to         allocation[]       @relation("alloc_move")
+  rescue_plan_move rescue_plan_move[]
+
+  @@index([shipment_id], map: "ix_alloc_shipment")
+}
+
+model idempotency_key {
+  partner_id      Int
+  key             String
+  request_hash    String
+  response_status Int?      @db.SmallInt
+  response_body   Json?
+  shipment_id     BigInt?
+  created_at      DateTime  @db.Timestamptz
+  expires_at      DateTime  @db.Timestamptz
+
+  partner  partner   @relation(fields: [partner_id], references: [id])
+  shipment shipment? @relation(fields: [shipment_id], references: [id])
+
+  @@id([partner_id, key])
+  @@index([expires_at], map: "ix_idem_expiry")
+}
+
+model incident {
+  id                  BigInt          @id @default(autoincrement())
+  trip_compartment_id BigInt
+  kind                String
+  status              incident_status @default(OPEN)
+  version             Int             @default(0)
+  audit_seq           Int             @default(0)
+  spoilage_deadline   DateTime        @db.Timestamptz
+  opened_at           DateTime        @db.Timestamptz
+  resolved_at         DateTime?       @db.Timestamptz
+
+  compartment  trip_compartment @relation(fields: [trip_compartment_id], references: [id])
+  alerts       alert[]
+  rescue_plans rescue_plan[]
+  audit_events audit_event[]
+}
+
+model alert {
+  id                  BigInt   @id @default(autoincrement())
+  event_id            String   @unique
+  trip_compartment_id BigInt
+  incident_id         BigInt?
+  type                String
+  delay_minutes       Int?
+  hold_minutes        Int?
+  occurred_at         DateTime @db.Timestamptz
+  received_at         DateTime @db.Timestamptz
+  payload             Json
+
+  compartment trip_compartment @relation(fields: [trip_compartment_id], references: [id])
+  incident    incident?        @relation(fields: [incident_id], references: [id])
+
+  @@index([incident_id], map: "ix_alert_incident")
+}
+
+model rescue_plan {
+  id               BigInt      @id @default(autoincrement())
+  incident_id      BigInt
+  generation       Int         @default(1)
+  rank             Int         @db.SmallInt
+  strategy         String
+  advisor          String      @default("RULES")
+  pallets_total    Int         @db.SmallInt
+  pallets_placed   Int         @db.SmallInt
+  pallets_stranded Int         @db.SmallInt
+  full_rescue      Boolean
+  done_by          DateTime    @db.Timestamptz
+  spare_slots      Int         @db.SmallInt
+  score            Decimal?    @db.Decimal(8, 4)
+  explanation      String
+  status           plan_status @default(PROPOSED)
+  created_at       DateTime    @db.Timestamptz
+
+  incident    incident           @relation(fields: [incident_id], references: [id])
+  allocations allocation[]
+  moves       rescue_plan_move[]
+
+  @@unique([incident_id, generation, rank])
+}
+
+model rescue_plan_move {
+  id                     BigInt @id @default(autoincrement())
+  plan_id                BigInt
+  from_allocation_id     BigInt
+  to_trip_compartment_id BigInt
+  pallets                Int    @db.SmallInt
+
+  plan            rescue_plan      @relation(fields: [plan_id], references: [id], onDelete: Cascade)
+  from_allocation allocation       @relation(fields: [from_allocation_id], references: [id])
+  to_compartment  trip_compartment @relation(fields: [to_trip_compartment_id], references: [id])
+
+  @@unique([plan_id, from_allocation_id, to_trip_compartment_id])
+}
+
+model audit_event {
+  id          BigInt   @default(autoincrement())
+  occurred_at DateTime @db.Timestamptz
+  incident_id BigInt?
+  shipment_id BigInt?
+  seq         Int?
+  actor       String
+  action      String
+  outcome     String
+  request_id  String?
+  details     Json     @default("{}")
+
+  incident incident? @relation(fields: [incident_id], references: [id])
+  shipment shipment? @relation(fields: [shipment_id], references: [id])
+
+  @@id([id, occurred_at])
+  @@index([incident_id, occurred_at], map: "ix_audit_incident")
+  @@index([shipment_id, occurred_at], map: "ix_audit_shipment")
+}
+
+model outbox {
+  id           BigInt    @id @default(autoincrement())
+  topic        String
+  payload      Json
+  created_at   DateTime  @db.Timestamptz
+  published_at DateTime? @db.Timestamptz
+}
+
+model job_failure {
+  id         BigInt    @id @default(autoincrement())
+  queue      String
+  job_id     String
+  payload    Json
+  error      String
+  attempts   Int       @db.SmallInt
+  failed_at  DateTime  @db.Timestamptz
+  retried_at DateTime? @db.Timestamptz
 }
