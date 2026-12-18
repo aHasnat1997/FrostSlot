@@ -36,7 +36,7 @@
     "db:watch": "nx run @FrostSlot/db --target=db:watch",
     "db:stop": "nx run @FrostSlot/db --target=db:stop",
     "db:down": "nx run @FrostSlot/db --target=db:down",
-    "test": "bun run --filter web test && bun run --filter server test && bun run --filter @FrostSlot/api test"
+    "test": "bun run --filter @FrostSlot/domain test && bun run --filter web test && bun run --filter server test && bun run --filter @FrostSlot/api test"
   },
   "dependencies": {
     "@FrostSlot/env": "workspace:*",
@@ -45,8 +45,10 @@
   },
   "devDependencies": {
     "@FrostSlot/config": "workspace:*",
+    "@playwright/test": "catalog:",
     "@types/bun": "catalog:",
     "nx": "^23.2.1",
+    "playwright": "catalog:",
     "typescript": "^6.0.3"
   },
   "packageManager": "bun@1.4.4"

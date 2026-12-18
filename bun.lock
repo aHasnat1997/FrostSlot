@@ -11,8 +11,10 @@
       },
       "devDependencies": {
         "@FrostSlot/config": "workspace:*",
+        "@playwright/test": "catalog:",
         "@types/bun": "catalog:",
         "nx": "^23.2.1",
+        "playwright": "catalog:",
         "typescript": "^6.0.3",
       },
     },
@@ -145,6 +147,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/domain": {
+      "name": "@FrostSlot/domain",
+      "devDependencies": {
+        "@FrostSlot/config": "workspace:*",
+        "typescript": "^6.0.3",
+        "vitest": "catalog:",
+      },
+    },
     "packages/env": {
       "name": "@FrostSlot/env",
       "version": "0.0.0",
@@ -180,6 +190,8 @@
     "@FrostSlot/config": ["@FrostSlot/config@workspace:packages/config"],
 
     "@FrostSlot/db": ["@FrostSlot/db@workspace:packages/db"],
+
+    "@FrostSlot/domain": ["@FrostSlot/domain@workspace:packages/domain"],
 
     "@FrostSlot/env": ["@FrostSlot/env@workspace:packages/env"],
 

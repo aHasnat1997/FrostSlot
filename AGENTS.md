@@ -2,6 +2,24 @@
 
 This file provides context about the project for AI assistants.
 
+## NON-NEGOTIABLE
+
+- PostgreSQL is the source of truth. Redis never grants capacity.
+- No overselling and no partial shipments.
+- Retried requests and alerts have effect only once.
+- A rescue needs code validation and human approval.
+- Of competing dispatcher decisions, exactly one wins.
+- "docker compose up --build" starts everything, with no manual setup.
+- No authentication. No paid API key.
+
+## HOW TO WORK
+
+- TDD: one failing test, minimum code, passing test, then stop.
+- Never weaken or delete a test to make it pass.
+- Never say something works unless you ran it; show the output.
+- Commit small steps with the test case ID in the message.
+- Never read or print real secrets.
+
 ## Project Overview
 
 - **Ecosystem**: Typescript
@@ -16,13 +34,15 @@ This file provides context about the project for AI assistants.
 - Framework: react-vite
 - CSS: tailwind
 - UI Library: shadcn-ui
+- Forms: react-hook-form
 - State: zustand
 
 ### Backend
 
 - Framework: nestjs
-- API: trpc
+- API: trpc + REST (`/api/*`)
 - Validation: zod
+- Queue / Cache: redis + bullmq
 
 ### Database
 
@@ -38,11 +58,14 @@ This file provides context about the project for AI assistants.
 ```
 FrostSlot/
 ├── apps/
-│   ├── web/         # Frontend application
-│   └── server/      # Backend API
+│   ├── web/         # Frontend operations console (port 5173) + apps/web/e2e/
+│   └── server/      # Backend API (port 5050) + worker entrypoint
 ├── packages/
-│   ├── api/         # API layer
-│   └── db/          # Database schema
+│   ├── domain/      # Pure domain logic (no infra dependencies)
+│   ├── api/         # API layer (tRPC)
+│   ├── db/          # Database schema, migrations, seed
+│   ├── env/         # Typed environment validation
+│   └── config/      # Shared TypeScript config
 ```
 
 ## Common Commands
@@ -53,6 +76,7 @@ FrostSlot/
 - `bun test` - Run tests
 - `bun db:push` - Push database schema
 - `bun db:studio` - Open database UI
+- `docker compose up --build` - Start full stack (db, redis, migrate+seed, server, worker, web)
 
 ## Better Fullstack project context
 

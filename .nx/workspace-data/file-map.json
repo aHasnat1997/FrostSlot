@@ -1,0 +1,531 @@
+{
+  "version": "6.0",
+  "nxVersion": "23.3.3",
+  "pathMappings": {},
+  "nxJsonPlugins": [],
+  "fileMap": {
+    "projectFileMap": {
+      "server": [
+        {
+          "file": "apps/server/.gitignore",
+          "hash": "7492633670753031084"
+        },
+        {
+          "file": "apps/server/Dockerfile",
+          "hash": "9905909462579285219"
+        },
+        {
+          "file": "apps/server/package.json",
+          "hash": "3488522112369089301",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@playwright/test@1.66.0",
+            "npm:@types/bun@1.4.5",
+            "npm:@types/express@5.0.6",
+            "npm:@vitest/coverage-v8@4.1.8",
+            "npm:@vitest/ui@4.1.8",
+            "npm:jsdom@29.1.1",
+            "npm:playwright@1.66.0",
+            "npm:tsdown@0.22.14",
+            "npm:typescript@6.0.3",
+            "npm:vitest@4.1.8",
+            "@FrostSlot/api",
+            "@FrostSlot/db",
+            "@FrostSlot/env",
+            "npm:@hono/trpc-server@0.4.2",
+            "npm:@nestjs/common@11.2.14",
+            "npm:@nestjs/core@11.2.14",
+            "npm:@nestjs/platform-express@11.2.14",
+            "npm:@trpc/server@11.36.15",
+            "npm:dotenv@17.4.2",
+            "npm:express@5.3.0",
+            "npm:reflect-metadata@0.2.2",
+            "npm:rxjs@7.8.2",
+            "npm:zod@4.6.7"
+          ]
+        },
+        {
+          "file": "apps/server/src/__tests__/concurrency/concurrency.test.ts",
+          "hash": "3317973875479733061"
+        },
+        {
+          "file": "apps/server/src/__tests__/integration/alerts.integration.test.ts",
+          "hash": "9713059631547032781"
+        },
+        {
+          "file": "apps/server/src/__tests__/integration/bookings.integration.test.ts",
+          "hash": "2815706101352513028"
+        },
+        {
+          "file": "apps/server/src/__tests__/integration/dispatcher.integration.test.ts",
+          "hash": "10926920177573650138"
+        },
+        {
+          "file": "apps/server/src/__tests__/integration/idempotency.integration.test.ts",
+          "hash": "1306040836417722402"
+        },
+        {
+          "file": "apps/server/src/__tests__/integration/traffic.integration.test.ts",
+          "hash": "10362071243046866416"
+        },
+        {
+          "file": "apps/server/src/app.controller.ts",
+          "hash": "6781950825388715355"
+        },
+        {
+          "file": "apps/server/src/app.module.ts",
+          "hash": "16492123185898514934"
+        },
+        {
+          "file": "apps/server/src/app.service.ts",
+          "hash": "1577397682801143062"
+        },
+        {
+          "file": "apps/server/src/index.ts",
+          "hash": "14534144009948614443"
+        },
+        {
+          "file": "apps/server/src/trpc/trpc.middleware.ts",
+          "hash": "8504636587614967189"
+        },
+        {
+          "file": "apps/server/src/trpc/trpc.module.ts",
+          "hash": "15438113205697468241"
+        },
+        {
+          "file": "apps/server/tsconfig.json",
+          "hash": "17418182725895652813"
+        },
+        {
+          "file": "apps/server/tsdown.config.ts",
+          "hash": "6063352321674419763"
+        },
+        {
+          "file": "apps/server/vitest.config.ts",
+          "hash": "16225311515430061664"
+        }
+      ],
+      "@FrostSlot/db": [
+        {
+          "file": "packages/db/.gitignore",
+          "hash": "12480028798415289044"
+        },
+        {
+          "file": "packages/db/docker-compose.yml",
+          "hash": "15504105281895264970"
+        },
+        {
+          "file": "packages/db/package.json",
+          "hash": "9015590348596539151",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@types/pg@8.23.1",
+            "npm:prisma@7.10.1",
+            "npm:typescript@6.0.3",
+            "@FrostSlot/env",
+            "npm:@prisma/adapter-pg@7.10.1",
+            "npm:@prisma/client@7.10.1",
+            "npm:dotenv@17.4.2",
+            "npm:pg@8.23.1",
+            "npm:zod@4.6.7"
+          ]
+        },
+        {
+          "file": "packages/db/prisma.config.ts",
+          "hash": "11864156888429536501"
+        },
+        {
+          "file": "packages/db/prisma/schema/schema.prisma",
+          "hash": "9282452249684294453"
+        },
+        {
+          "file": "packages/db/src/index.ts",
+          "hash": "637772584309550199"
+        },
+        {
+          "file": "packages/db/tsconfig.json",
+          "hash": "7250688768302352864"
+        }
+      ],
+      "@FrostSlot/config": [
+        {
+          "file": "packages/config/package.json",
+          "hash": "13645081223012568380"
+        },
+        {
+          "file": "packages/config/tsconfig.base.json",
+          "hash": "9359892608359116812"
+        }
+      ],
+      "web": [
+        {
+          "file": "apps/web/.dockerignore",
+          "hash": "11719866786962211608"
+        },
+        {
+          "file": "apps/web/.gitignore",
+          "hash": "17214376840053312522"
+        },
+        {
+          "file": "apps/web/Dockerfile.vite",
+          "hash": "9127449326001825054"
+        },
+        {
+          "file": "apps/web/components.json",
+          "hash": "15568515548700198029"
+        },
+        {
+          "file": "apps/web/e2e/fixtures.ts",
+          "hash": "595742815297202856"
+        },
+        {
+          "file": "apps/web/e2e/frostslot.spec.ts",
+          "hash": "435357597711735981"
+        },
+        {
+          "file": "apps/web/index.html",
+          "hash": "9046770552827893083"
+        },
+        {
+          "file": "apps/web/nginx.conf",
+          "hash": "1213423111070992391"
+        },
+        {
+          "file": "apps/web/package.json",
+          "hash": "2724826637713583339",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@playwright/test@1.66.0",
+            "npm:@tanstack/react-query-devtools@5.108.7",
+            "npm:@testing-library/dom@10.4.2",
+            "npm:@testing-library/jest-dom@6.9.1",
+            "npm:@testing-library/react@16.3.3",
+            "npm:@testing-library/user-event@14.6.15",
+            "npm:@types/node@26.6.12",
+            "npm:@types/react@19.2.18",
+            "npm:@types/react-dom@19.2.7",
+            "npm:@vitejs/plugin-react@6.3.1",
+            "npm:@vitest/coverage-v8@4.1.8",
+            "npm:@vitest/ui@4.1.8",
+            "npm:jsdom@29.1.1",
+            "npm:playwright@1.66.0",
+            "npm:postcss@8.5.35",
+            "npm:tailwindcss@4.3.5",
+            "npm:typescript@5.9.3",
+            "npm:vite@8.4.4",
+            "npm:vitest@4.1.8",
+            "@FrostSlot/api",
+            "@FrostSlot/env",
+            "npm:@base-ui/react@1.9.0",
+            "npm:@fontsource-variable/inter@5.3.2",
+            "npm:@hookform/resolvers@5.9.2",
+            "npm:@prisma/client@7.10.1",
+            "npm:@tailwindcss/vite@4.3.5",
+            "npm:@tanstack/react-form@1.33.6",
+            "npm:@tanstack/react-query@5.108.7",
+            "npm:@trpc/client@11.36.15",
+            "npm:@trpc/server@11.36.15",
+            "npm:@trpc/tanstack-react-query@11.36.15",
+            "npm:class-variance-authority@0.7.1",
+            "npm:clsx@2.1.1",
+            "npm:dotenv@17.4.2",
+            "npm:lucide-react@1.93.0",
+            "npm:next-themes@0.4.6",
+            "npm:radix-ui@1.9.0",
+            "npm:react@19.2.8",
+            "npm:react-dom@19.2.8",
+            "npm:react-router@8.5.5",
+            "npm:shadcn@4.24.1",
+            "npm:sonner@2.0.8",
+            "npm:tailwind-merge@3.7.3",
+            "npm:tw-animate-css@1.5.0",
+            "npm:zod@4.6.7",
+            "npm:zustand@5.1.0"
+          ]
+        },
+        {
+          "file": "apps/web/src/app-shell.tsx",
+          "hash": "7751161272322224425"
+        },
+        {
+          "file": "apps/web/src/components/header.tsx",
+          "hash": "8206004434986372522"
+        },
+        {
+          "file": "apps/web/src/components/loader.tsx",
+          "hash": "8738631344422361584"
+        },
+        {
+          "file": "apps/web/src/components/mode-toggle.tsx",
+          "hash": "213072357621164054"
+        },
+        {
+          "file": "apps/web/src/components/theme-provider.tsx",
+          "hash": "18396549621378131074"
+        },
+        {
+          "file": "apps/web/src/components/ui/button.tsx",
+          "hash": "10921514751370588200"
+        },
+        {
+          "file": "apps/web/src/components/ui/card.tsx",
+          "hash": "7742163801112653422"
+        },
+        {
+          "file": "apps/web/src/components/ui/checkbox.tsx",
+          "hash": "11487873132494571570"
+        },
+        {
+          "file": "apps/web/src/components/ui/dropdown-menu.tsx",
+          "hash": "10570544593490217200"
+        },
+        {
+          "file": "apps/web/src/components/ui/input.tsx",
+          "hash": "6025274162456965218"
+        },
+        {
+          "file": "apps/web/src/components/ui/label.tsx",
+          "hash": "9819812092643254927"
+        },
+        {
+          "file": "apps/web/src/components/ui/skeleton.tsx",
+          "hash": "4570414308416689069"
+        },
+        {
+          "file": "apps/web/src/components/ui/sonner.tsx",
+          "hash": "5868447027647156355"
+        },
+        {
+          "file": "apps/web/src/index.css",
+          "hash": "17144411215289138778"
+        },
+        {
+          "file": "apps/web/src/lib/utils.ts",
+          "hash": "302961142249979891"
+        },
+        {
+          "file": "apps/web/src/main.tsx",
+          "hash": "2415272402621058591"
+        },
+        {
+          "file": "apps/web/src/router.tsx",
+          "hash": "3755766907432460851"
+        },
+        {
+          "file": "apps/web/src/routes/home.tsx",
+          "hash": "14024105875597279506"
+        },
+        {
+          "file": "apps/web/src/utils/trpc.ts",
+          "hash": "12078391283682081566"
+        },
+        {
+          "file": "apps/web/tsconfig.json",
+          "hash": "17940826703667930350"
+        },
+        {
+          "file": "apps/web/vite.config.ts",
+          "hash": "2563089030523195730"
+        },
+        {
+          "file": "apps/web/vitest.config.ts",
+          "hash": "944395897930625780"
+        }
+      ],
+      "@FrostSlot/domain": [
+        {
+          "file": "packages/domain/package.json",
+          "hash": "9665148816331888737",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:typescript@6.0.3",
+            "npm:vitest@4.1.8"
+          ]
+        },
+        {
+          "file": "packages/domain/src/__tests__/allocation.test.ts",
+          "hash": "2890416650662972078"
+        },
+        {
+          "file": "packages/domain/src/__tests__/planner.test.ts",
+          "hash": "3370255201965514163"
+        },
+        {
+          "file": "packages/domain/src/index.ts",
+          "hash": "4595979742548113990"
+        },
+        {
+          "file": "packages/domain/tsconfig.json",
+          "hash": "12228113322173874310"
+        }
+      ],
+      "@FrostSlot/env": [
+        {
+          "file": "packages/env/package.json",
+          "hash": "3813244786788908980",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@types/bun@1.4.5",
+            "npm:typescript@6.0.3",
+            "npm:@t3-oss/env-core@0.13.11",
+            "npm:dotenv@17.4.2",
+            "npm:zod@4.6.7"
+          ]
+        },
+        {
+          "file": "packages/env/src/native.ts",
+          "hash": "16725591569404850151"
+        },
+        {
+          "file": "packages/env/src/server.ts",
+          "hash": "8386734206383176831"
+        },
+        {
+          "file": "packages/env/src/web.ts",
+          "hash": "553223365301108057"
+        },
+        {
+          "file": "packages/env/tsconfig.json",
+          "hash": "4878439949560514323"
+        }
+      ],
+      "@FrostSlot/api": [
+        {
+          "file": "packages/api/.gitignore",
+          "hash": "9141997797833970751"
+        },
+        {
+          "file": "packages/api/package.json",
+          "hash": "14362296225546223293",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@playwright/test@1.66.0",
+            "npm:@vitest/coverage-v8@4.1.8",
+            "npm:@vitest/ui@4.1.8",
+            "npm:jsdom@29.1.1",
+            "npm:playwright@1.66.0",
+            "npm:typescript@6.0.3",
+            "npm:vitest@4.1.8",
+            "@FrostSlot/db",
+            "@FrostSlot/env",
+            "npm:@trpc/client@11.36.15",
+            "npm:@trpc/server@11.36.15",
+            "npm:dotenv@17.4.2",
+            "npm:zod@4.6.7"
+          ]
+        },
+        {
+          "file": "packages/api/src/context.ts",
+          "hash": "11367172969174593698"
+        },
+        {
+          "file": "packages/api/src/index.ts",
+          "hash": "4563677542111449513"
+        },
+        {
+          "file": "packages/api/src/routers/index.ts",
+          "hash": "5674654034926525906"
+        },
+        {
+          "file": "packages/api/tsconfig.json",
+          "hash": "7250688768302352864"
+        }
+      ]
+    },
+    "nonProjectFiles": [
+      {
+        "file": ".agents/skills/frostslot-tdd/SKILL.md",
+        "hash": "11847130780952486793"
+      },
+      {
+        "file": ".devcontainer/devcontainer.json",
+        "hash": "492738771830778480"
+      },
+      {
+        "file": ".devcontainer/docker-compose.devcontainer.yml",
+        "hash": "7111161315425349032"
+      },
+      {
+        "file": ".dockerignore",
+        "hash": "8331037688169174964"
+      },
+      {
+        "file": ".github/workflows/ci.yml",
+        "hash": "15581059903339955239"
+      },
+      {
+        "file": ".gitignore",
+        "hash": "2665318413593517362"
+      },
+      {
+        "file": "AGENTS.md",
+        "hash": "8987575393914426461"
+      },
+      {
+        "file": "CLAUDE.md",
+        "hash": "1322723503163142090"
+      },
+      {
+        "file": "README.md",
+        "hash": "15163807001230480406"
+      },
+      {
+        "file": "bts.jsonc",
+        "hash": "842746480517557043"
+      },
+      {
+        "file": "bts.lock.json",
+        "hash": "8125164909148649996"
+      },
+      {
+        "file": "bun.lock",
+        "hash": "4046142741560832397"
+      },
+      {
+        "file": "bunfig.toml",
+        "hash": "8410844813301999387"
+      },
+      {
+        "file": "docker-compose.yml",
+        "hash": "13121138705619334937"
+      },
+      {
+        "file": "docs/Candidate-Facing Technical Assignment-5.pdf",
+        "hash": "14228841883681928361"
+      },
+      {
+        "file": "docs/E2E-GUIDE.md",
+        "hash": "11109078633429171760"
+      },
+      {
+        "file": "docs/SRS.md",
+        "hash": "1219623210916398589"
+      },
+      {
+        "file": "docs/TEST-PLAN.md",
+        "hash": "2307121589251527921"
+      },
+      {
+        "file": "git-log.md",
+        "hash": "4378732632421173644"
+      },
+      {
+        "file": "nx.json",
+        "hash": "13048177728255537397"
+      },
+      {
+        "file": "package.json",
+        "hash": "9515000149762745617"
+      },
+      {
+        "file": "playwright.config.ts",
+        "hash": "10064401777896767146"
+      },
+      {
+        "file": "tsconfig.json",
+        "hash": "4878439949560514323"
+      }
+    ]
+  },
+  "externalNodesHash": "13804603276237924430"
+}

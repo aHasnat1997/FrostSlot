@@ -1,0 +1,65 @@
+{
+  "run": {
+    "command": "nx run-many -t check-types",
+    "startTime": "2026-12-17T10:43:58.869Z",
+    "endTime": "2026-12-17T10:44:02.507Z",
+    "inner": false
+  },
+  "tasks": [
+    {
+      "taskId": "@FrostSlot/domain:check-types",
+      "target": "check-types",
+      "projectName": "@FrostSlot/domain",
+      "hash": "2037634137021989283",
+      "startTime": "2026-12-17T10:43:58.872Z",
+      "endTime": "2026-12-17T10:43:59.578Z",
+      "params": "",
+      "cacheStatus": "cache-miss",
+      "status": 0
+    },
+    {
+      "taskId": "@FrostSlot/db:check-types",
+      "target": "check-types",
+      "projectName": "@FrostSlot/db",
+      "hash": "210096379899724521",
+      "startTime": "2026-12-17T10:43:58.872Z",
+      "endTime": "2026-12-17T10:43:59.677Z",
+      "params": "",
+      "cacheStatus": "cache-miss",
+      "status": 0
+    },
+    {
+      "taskId": "@FrostSlot/api:check-types",
+      "target": "check-types",
+      "projectName": "@FrostSlot/api",
+      "hash": "9177205429993198699",
+      "startTime": "2026-12-17T10:43:59.687Z",
+      "endTime": "2026-12-17T10:44:00.283Z",
+      "params": "",
+      "cacheStatus": "cache-miss",
+      "status": 0
+    },
+    {
+      "taskId": "server:check-types",
+      "target": "check-types",
+      "projectName": "server",
+      "hash": "489613062517118",
+      "startTime": "2026-12-17T10:44:00.294Z",
+      "endTime": "2026-12-17T10:44:01.925Z",
+      "params": "",
+      "cacheStatus": "cache-miss",
+      "status": 0
+    },
+    {
+      "taskId": "web:check-types",
+      "target": "check-types",
+      "projectName": "web",
+      "hash": "17796058157605117749",
+      "startTime": "2026-12-17T10:44:00.294Z",
+      "endTime": "2026-12-17T10:44:02.496Z",
+      "params": "",
+      "cacheStatus": "cache-miss",
+      "status": 0
+    }
+  ]
+}

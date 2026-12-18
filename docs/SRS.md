@@ -1,0 +1,197 @@
+# FrostSlot: Software Requirements Specification
+
+Version 1.0 · December 17, 2026 · IEEE 830 structure
+
+## 1. Introduction
+
+### 1.1 Purpose
+Defines what FrostSlot shall do. Audience: the developer, the AI coding agent and the rajtech evaluators. Every test traces to an ID here.
+
+### 1.2 Scope
+FrostSlot is a B2B platform that allocates temperature-controlled pallet slots on refrigerated trucks and re-allocates cargo when a truck fails. This release is a prototype of the core logic.
+
+### 1.3 Definitions
+
+| Term | Meaning |
+|---|---|
+| Zone | FROZEN (-20°C) or CHILLED (2-8°C) |
+| Compartment | The part of one truck that holds one zone, measured in pallets |
+| Lane | Origin hub to destination hub |
+| Shipment | One partner's cargo of N pallets, one zone, one lane |
+| Allocation | Pallets of a shipment placed in one compartment |
+| Spoilage deadline | Latest time cargo can arrive and remain usable |
+| Incident | An open disruption on one truck |
+| Rescue plan | Proposed moves from a failed truck to other trucks |
+| Outbox | Database table of events waiting to be published to the queue |
+
+### 1.4 References
+- rajtech, "Backend & Full-Stack System Design Challenge" (`docs/brief.pdf`)
+- `docs/TEST-PLAN.md`, `docs/E2E-GUIDE.md`
+
+### 1.5 Overview
+Section 2 describes the system. Section 3 lists requirements. Section 4 holds models and traceability.
+
+## 2. Overall description
+
+### 2.1 Product perspective
+
+| Interface | Used by | Protocol |
+|---|---|---|
+| Booking API | Partner ERP systems | REST |
+| Alert API | IoT sensors | REST |
+| Operations console | Dispatchers | React + tRPC |
+
+Services: `web`, `api`, `worker`, `db` (PostgreSQL), `redis`.
+
+### 2.2 Product functions
+Fleet inventory, atomic booking, idempotency, traffic control, alert ingestion, rescue planning, dispatcher decisions, audit, operations console.
+
+### 2.3 Users
+- **Partner system:** automated, high volume, retries aggressively.
+- **IoT sensor:** automated, may repeat or burst alerts.
+- **Operations manager:** decides under time pressure, may act at the same moment as a colleague.
+
+### 2.4 Constraints
+- CON-01: TypeScript for frontend and backend.
+- CON-02: No login, signup, JWT or RBAC. `X-Partner-Id` identifies a partner and is not a security control.
+- CON-03: `docker compose up --build` shall start everything, including migrations and seed.
+- CON-04: The planner shall work without a paid API key.
+- CON-05: Public GitHub repository with `README.md` and the original `git-log.md`.
+- CON-06: Stack: Bun, Nx, NestJS, tRPC, Prisma, PostgreSQL, Redis, BullMQ, React, Vite, Tailwind, shadcn/ui, Zustand, React Hook Form, Zod, Vitest, Playwright.
+
+Redis, BullMQ and the other products in CON-06 are design choices. The brief does not require them.
+
+### 2.5 Assumptions
+The brief does not state these. List them in the README.
+- A shipment may be split across trucks on the same lane and zone.
+- New bookings are accepted only before a truck departs.
+- Travel time is straight-line distance at a fixed average speed.
+- A plan can be overridden only before cargo pickup.
+- One region, one pallet size.
+
+## 3. Specific requirements
+
+Priority: M = must, S = should, C = could.
+
+### 3.1 External interfaces
+
+| Endpoint | Success | Errors |
+|---|---|---|
+| `POST /api/bookings` (headers `Idempotency-Key`, `X-Partner-Id`) | 201 shipment with allocations | 400 invalid, 409 `INSUFFICIENT_CAPACITY`, 422 `KEY_REUSED`, 429 `RATE_LIMITED` |
+| `POST /api/alerts` | 202 accepted | 400 invalid, 404 unknown truck |
+| `POST /api/incidents/:id/approve` | 200 | 409 `VERSION_CONFLICT`, 409 `PLAN_STALE` |
+| `POST /api/incidents/:id/override` | 200 | 409 `VERSION_CONFLICT`, 409 `ALREADY_PICKED_UP` |
+| `POST /api/incidents/:id/pickup` | 200 | 409 wrong state |
+| `GET /api/trucks`, `GET /api/incidents/:id`, `GET /api/health` | 200 | 404 |
+
+The console calls tRPC procedures that use the same services as REST.
+
+Booking body: `{ originHub, destinationHub, zone, pallets, spoilageDeadline }`.
+Alert body: `{ eventId, truckId, type: "COOLING_FAILURE" | "DELAY", delayMinutes?, occurredAt }`.
+
+### 3.2 Functional requirements
+
+| ID | The system shall | Pri |
+|---|---|---|
+| FR-INV-01 | keep capacity and reserved pallets for each compartment | M |
+| FR-INV-02 | never let reserved pallets exceed capacity or fall below zero | M |
+| FR-BKG-01 | allocate pallets only to a matching lane and zone on a healthy, undeparted truck that arrives before the deadline | M |
+| FR-BKG-02 | split a shipment across compartments when one is not enough | M |
+| FR-BKG-03 | book all pallets of a shipment or none | M |
+| FR-BKG-04 | reject a booking with too little capacity and change no data | M |
+| FR-IDM-01 | return the original result for a repeated key with the same body | M |
+| FR-IDM-02 | reject a repeated key with a different body | M |
+| FR-IDM-03 | create one shipment when identical requests arrive at once | M |
+| FR-IDM-04 | process an alert `eventId` once | M |
+| FR-TRF-01 | limit request rate per partner and return `Retry-After` | S |
+| FR-TRF-02 | reject a sold-out lane early using Redis, without ever granting capacity from Redis | S |
+| FR-TRF-03 | check for a stored idempotent result before the early rejection | M |
+| FR-ALT-01 | store an alert and its outbox event in one transaction before answering 202 | M |
+| FR-ALT-02 | publish outbox events to the queue at least once | M |
+| FR-ALT-03 | retry a failed job with backoff, then move it to a dead-letter queue | M |
+| FR-ALT-04 | keep one open incident per truck | M |
+| FR-ALT-05 | block new bookings on a truck with a cooling failure | M |
+| FR-PLN-01 | propose only compatible, healthy compartments that can meet the deadline | M |
+| FR-PLN-02 | return up to three ranked plans with an explanation each | M |
+| FR-PLN-03 | rank plans locally with no paid key | M |
+| FR-PLN-04 | discard advisor output that fails schema or rule validation | M |
+| FR-PLN-05 | report stranded pallets when full rescue is impossible | M |
+| FR-DSP-01 | move cargo only after a dispatcher approves | M |
+| FR-DSP-02 | revalidate capacity, zone and deadline at approval | M |
+| FR-DSP-03 | accept exactly one of competing decisions on the same version | M |
+| FR-DSP-04 | replace an approved plan atomically before pickup | S |
+| FR-DSP-05 | require explicit confirmation for a partial rescue | M |
+| FR-AUD-01 | write an audit event in the same transaction as each decision | M |
+| FR-UI-01 | show fleet capacity, incidents, plans and audit history, refreshed within 3 s | M |
+| FR-UI-02 | provide demo actions: flash surge, retry storm, break truck, competing approval, reset | M |
+
+### 3.3 Performance requirements
+These are targets to measure on the development machine, not proven results.
+
+| ID | Target |
+|---|---|
+| NFR-PERF-01 | 500 concurrent bookings complete with no 5xx response |
+| NFR-PERF-02 | Booking p95 under 1 s in that run |
+| NFR-PERF-03 | Rescue plans ready within 60 s of an alert, p95 under 5 s |
+
+### 3.4 Design constraints
+- PostgreSQL is the only source of truth. Redis data may be lost at any time without breaking a guarantee.
+- Multi-row capacity changes lock compartments with `SELECT ... FOR UPDATE` in ascending ID order. The incident row is locked before compartments.
+- Database CHECK and unique constraints back the application rules.
+- Queue consumers are idempotent.
+
+### 3.5 Quality attributes
+
+| ID | Requirement |
+|---|---|
+| NFR-REL-01 | With Redis down, booking still works correctly; rate limit and early rejection are skipped |
+| NFR-REL-02 | With Redis down, alerts are stored and processed after it returns |
+| NFR-REL-03 | A crash mid-booking leaves no partial data |
+| NFR-REL-04 | A restarted worker finishes pending jobs without duplicate incidents |
+| NFR-REL-05 | A Redis call shall fail fast and never hold a request open |
+| NFR-MAINT-01 | Domain rules are plain functions, testable without infrastructure |
+| NFR-OPS-01 | Logs are structured and carry a request ID |
+
+### 3.6 Database
+Tables: Hub, Truck, Compartment, Shipment, Allocation, IdempotencyKey, Alert, Outbox, Incident, RescuePlan, AuditEvent. Unique: `(partnerId, key)`, `Alert.eventId`, one open incident per truck, one active approved plan per incident.
+
+## 4. Appendices
+
+### A. Incident states
+
+```mermaid
+stateDiagram-v2
+  [*] --> OPEN
+  OPEN --> AWAITING_APPROVAL: plans ready
+  OPEN --> NO_CAPACITY: nothing fits
+  NO_CAPACITY --> OPEN: replan
+  AWAITING_APPROVAL --> APPROVED: approve
+  APPROVED --> APPROVED: override
+  APPROVED --> COMPLETED: pickup
+```
+
+### B. Booking flow
+
+```mermaid
+flowchart LR
+  R[Request] --> L[Rate limit] --> I[Stored result?]
+  I -->|yes| X[Return it]
+  I -->|no| G[Sold out?]
+  G -->|yes| C[409]
+  G -->|no| T[Locked transaction]
+```
+
+### C. Alert flow
+
+```mermaid
+flowchart LR
+  S[Sensor] --> A[API] --> D[(Alert + Outbox)]
+  D --> P[Relay] --> Q[BullMQ] --> W[Planner worker] --> DB[(Incident + Plans)]
+  Q --> DLQ[Dead letter]
+```
+
+### D. Traceability
+See the matrix at the end of `TEST-PLAN.md`.
+
+### E. Why bookings are not queued
+A partner needs an immediate all-or-nothing answer, so booking stays synchronous. The queue absorbs alert bursts and planning work.
