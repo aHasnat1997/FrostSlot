@@ -8,8 +8,41 @@ on:
 
 jobs:
   ci:
-    name: Lint, Type Check & Build
+    name: Type Check, Build, Full QA & E2E
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: frostslot_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d frostslot_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      CI: "true"
+      NX_DAEMON: "false"
+      TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/frostslot_test
+      TEST_REDIS_URL: redis://127.0.0.1:6380
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/frostslot_test
+      REDIS_URL: redis://127.0.0.1:6380
 
     steps:
       - name: Checkout repository
@@ -29,5 +62,35 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Test
-        run: bun run test
+      - name: Traceability gate
+        run: bun run qa:traceability
+
+      - name: Unit tests
+        run: bun run qa:unit
+
+      - name: Integration tests
+        run: bun run qa:integration
+
+      - name: Concurrency tests
+        run: bun run qa:concurrency
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install chromium
+
+      - name: Playwright E2E tests
+        run: bun run qa:e2e
+
+      - name: Generate QA report
+        if: always()
+        run: bun run qa:report
+
+      - name: Upload QA artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frostslot-qa-artifacts
+          path: |
+            playwright-report/
+            packages/qa/reports/QA-REPORT.md
+            packages/qa/reports/perf.json
+            packages/qa/reports/mutations.json

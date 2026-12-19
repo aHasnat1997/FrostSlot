@@ -1,27 +1,24 @@
-import { createDbPool } from "@FrostSlot/db";
 import { env } from "@FrostSlot/env/server";
-import Redis from "ioredis";
+
+import { FrostSlotWorkerRuntime } from "./alerts/worker-runtime";
 
 /**
  * Worker entrypoint (`worker` service in Docker Compose).
- * Slice 1 establishes PostgreSQL + Redis connectivity and graceful shutdown;
- * outbox relay and BullMQ rescue-planning processors are wired in Slice 2/3.
+ * Hosts the transactional outbox relay and BullMQ alert-processing worker.
  */
 async function startWorker() {
-  const pool = createDbPool(env.DATABASE_URL, 5);
-  await pool.query("SELECT 1");
-
-  const redis = new Redis(env.REDIS_URL, {
-    maxRetriesPerRequest: null,
-    connectTimeout: 2_000,
+  const runtime = new FrostSlotWorkerRuntime({
+    databaseUrl: env.DATABASE_URL,
+    redisUrl: env.REDIS_URL,
+    outboxPollMs: env.OUTBOX_POLL_MS,
+    backoffMs: env.WORKER_BACKOFF_MS,
   });
-  await redis.ping();
 
+  await runtime.start();
   console.log("FrostSlot worker connected to PostgreSQL and Redis.");
 
   const shutdown = async () => {
-    await redis.quit();
-    await pool.end();
+    await runtime.stop();
     process.exit(0);
   };
 

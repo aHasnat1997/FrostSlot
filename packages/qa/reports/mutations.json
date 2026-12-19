@@ -1,0 +1,132 @@
+{
+  "total": 12,
+  "caught": 12,
+  "survived": 0,
+  "errors": 0,
+  "passed": true,
+  "measuredAt": "2026-12-19T06:06:45.794Z",
+  "results": [
+    {
+      "id": "M1",
+      "name": "Remove FOR UPDATE OF tc and drop CHECK (reserved BETWEEN 0 AND capacity)",
+      "expectedCatchers": [
+        "TC-CON-01"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1328
+    },
+    {
+      "id": "M2",
+      "name": "Keep CHECK constraint, remove FOR UPDATE OF tc",
+      "expectedCatchers": [
+        "TC-CON-01"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1452
+    },
+    {
+      "id": "M3",
+      "name": "Skip idempotency_key pre-check and in-tx claim",
+      "expectedCatchers": [
+        "TC-CON-03"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1133
+    },
+    {
+      "id": "M4",
+      "name": "Skip expectedVersion/status check on approve",
+      "expectedCatchers": [
+        "TC-CON-05",
+        "TC-CON-11"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1406
+    },
+    {
+      "id": "M5",
+      "name": "Skip target capacity/health/deadline revalidation at approval",
+      "expectedCatchers": [
+        "TC-DSP-03"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1225
+    },
+    {
+      "id": "M6",
+      "name": "Reverse compartment lock order (DESC, one row at a time) in approvePlan",
+      "expectedCatchers": [
+        "TC-CON-06"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 2311
+    },
+    {
+      "id": "M7",
+      "name": "Commit partial allocations on capacity shortage instead of rolling back",
+      "expectedCatchers": [
+        "TC-BKG-03",
+        "TC-CON-02"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1142
+    },
+    {
+      "id": "M8",
+      "name": "Planner ignores zone compatibility",
+      "expectedCatchers": [
+        "TC-PLN-01"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 400
+    },
+    {
+      "id": "M9",
+      "name": "Trust Redis avail cache to grant capacity without PostgreSQL lock",
+      "expectedCatchers": [
+        "TC-TRF-05"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1142
+    },
+    {
+      "id": "M10",
+      "name": "Write RESCUE_APPROVED audit_event outside transaction (after COMMIT)",
+      "expectedCatchers": [
+        "TC-DSP-01"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1337
+    },
+    {
+      "id": "M11",
+      "name": "Publish alert job to BullMQ before DB outbox commit",
+      "expectedCatchers": [
+        "TC-ALT-09"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 1270
+    },
+    {
+      "id": "M12",
+      "name": "Allow advisor to inject/modify moves bypassing strict validation",
+      "expectedCatchers": [
+        "TC-PLN-ADV-01"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 385
+    }
+  ]
+}

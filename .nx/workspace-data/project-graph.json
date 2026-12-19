@@ -16513,6 +16513,11 @@
         "source": "@FrostSlot/domain",
         "target": "npm:vitest@4.1.8",
         "type": "static"
+      },
+      {
+        "source": "@FrostSlot/domain",
+        "target": "npm:zod@4.6.7",
+        "type": "static"
       }
     ],
     "@FrostSlot/api": [
@@ -16822,6 +16827,11 @@
       {
         "source": "server",
         "target": "npm:@trpc/server@11.36.15",
+        "type": "static"
+      },
+      {
+        "source": "server",
+        "target": "npm:bullmq",
         "type": "static"
       },
       {
@@ -27538,5 +27548,5 @@
   },
   "version": "6.0",
   "errors": [],
-  "computedAt": 1797652928975
+  "computedAt": 1797660610792
 }

@@ -18,9 +18,15 @@ function getOutcomeStyle(action: string): { label: string; className: string } {
   if (action === "RESCUE_APPROVED") return { label: "Approved", className: "text-success" };
   if (action === "BOOKING_CREATED") return { label: "Booked", className: "text-success" };
   if (action === "COOLING_FAILURE") return { label: "Incident opened", className: "text-danger" };
-  if (action === "DECISION_CONFLICT") return { label: "Conflict (409)", className: "text-danger" };
+  if (action === "DECISION_CONFLICT" || action === "RESCUE_CONFLICT") {
+    return { label: "Conflict (409)", className: "text-danger" };
+  }
+  if (action === "RESCUE_STALE") return { label: "Stale (409)", className: "text-warning" };
+  if (action === "OVERRIDE_BLOCKED") return { label: "Blocked (409)", className: "text-danger" };
   if (action === "RESCUE_OVERRIDDEN") return { label: "Overridden", className: "text-primary" };
-  if (action === "CARGO_PICKED_UP") return { label: "Completed", className: "text-success" };
+  if (action === "CARGO_PICKED_UP" || action === "PICKUP_COMPLETED") {
+    return { label: "Completed", className: "text-success" };
+  }
   return { label: "Recorded", className: "text-primary" };
 }
 
@@ -70,10 +76,21 @@ export function AuditTrailPanel({ events, now }: AuditTrailPanelProps) {
               {events.map((event) => {
                 const outcome = getOutcomeStyle(event.action);
                 const isApproval = event.action === "RESCUE_APPROVED";
+                const isConflict =
+                  event.action === "RESCUE_CONFLICT" ||
+                  event.action === "RESCUE_STALE" ||
+                  event.action === "OVERRIDE_BLOCKED" ||
+                  event.action === "DECISION_CONFLICT";
                 return (
                   <tr
                     key={event.id}
-                    data-testid={isApproval ? "audit-approval" : "audit-event"}
+                    data-testid={
+                      isApproval
+                        ? "audit-approval"
+                        : isConflict
+                          ? "audit-conflict"
+                          : "audit-event"
+                    }
                   >
                     <td className="px-4 py-2 text-[13px] font-semibold text-ink tabular-nums">
                       {formatClockTime(event.createdAt)}

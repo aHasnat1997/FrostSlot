@@ -35,6 +35,7 @@ Each suite's commits show the reviewer that tests came first.
 | TC-ALC-02 | 8 pallets, free 3 and 4 | Rejected, no allocation |
 | TC-ALC-03 | Wrong zone or lane has space | Not used |
 | TC-ALC-04 | Arrival after deadline | Not used |
+| TC-ALC-PROP-01 | Random fleets and shipment sizes (`fast-check`, logged seed) | Never violates capacity, zone, lane, deadline, or all-or-nothing |
 | TC-PLN-01 | Failed compartment (truck + zone), mixed candidates | Only compatible, healthy compartments (failed compartment excluded; truck's other healthy compartment usable; departed trucks allowed) |
 | TC-PLN-02 | Several valid options | At most 3, ranked (fastest before balanced), each explained with trucks, pallets, spare slots, status and stranded count |
 | TC-PLN-03 | Capacity for 6 of 10 | Partial plan, 4 stranded |
@@ -42,6 +43,8 @@ Each suite's commits show the reviewer that tests came first.
 | TC-PLN-05 | Advisor names unknown truck | Output discarded, default ranking used |
 | TC-PLN-06 | Advisor times out or returns bad JSON | Default ranking used |
 | TC-PLN-07 | Full rescue possible | No partial plan offered |
+| TC-PLN-ADV-01 | Adversarial advisor injects unknown/overfilled/wrong-zone/extra pallets/invalid JSON/timeout | Discarded; deterministic ranking preserved; zero added moves |
+| TC-PLN-PROP-01 | Random failed compartments and candidate fleets (`fast-check`, 200 runs) | Placed <= total, compatible healthy lane/zone, deadline respected, deterministic, <= 3 plans, partial only when full impossible |
 
 ## Integration suites
 
@@ -58,10 +61,14 @@ Each suite's commits show the reviewer that tests came first.
 | TC-IDM-02 | Same key, other body | 422 |
 | TC-IDM-03 | Retry after success on a now-full lane | Original 201, not 409 |
 | TC-IDM-04 | Same key, two partners | Two shipments |
+| TC-IDM-05 | Missing `Idempotency-Key` header | 400 `MISSING_IDEMPOTENCY_KEY` |
+| TC-IDM-06 | Duplicate `(partner_id, external_ref)` | 409 `DUPLICATE_EXTERNAL_REF` |
+| TC-IDM-07 | Client abort mid-flight, retry with same key | Exactly one shipment |
 | TC-TRF-01 | Over the rate limit | 429 with `Retry-After` |
 | TC-TRF-02 | Cached sold-out lane | 409 without a transaction |
 | TC-TRF-03 | Capacity freed | Cache invalidated, booking succeeds |
 | TC-TRF-04 | Redis stopped | Booking still works |
+| TC-TRF-05 | Poisoned high availability cache | PostgreSQL locks prevent oversell |
 | TC-ALT-01 | Valid alert | 202, alert and outbox rows exist |
 | TC-ALT-02 | Same `eventId` twice | One incident |
 | TC-ALT-03 | Two different alerts, same truck and zone | One open incident |
@@ -69,6 +76,14 @@ Each suite's commits show the reviewer that tests came first.
 | TC-ALT-05 | Job delivered twice | One set of plans |
 | TC-ALT-06 | Job always fails | Retried, then dead-lettered |
 | TC-ALT-07 | Cooling failure on a compartment | Failed compartment takes no new bookings or rescues; other compartment stays usable |
+| TC-ALT-08 | Worker stopped mid-job and restarted | Exactly one incident, one set of plans |
+| TC-ALT-09 | Crash between DB commit and queue publish (outbox fault trigger) | Zero premature publishes; outbox relays after recovery |
+| TC-PLN-INT-01 | Real alert triggers worker rescue planning end-to-end | Incident reaches `AWAITING_APPROVAL` with valid persisted plans |
+| TC-PLN-INT-02 | Compartment-level cooling failure on multi-zone truck | Only failed zone excluded; healthy opposite zone stays usable |
+| TC-PLN-INT-03 | No compatible candidate compartment | Incident reaches `NO_CAPACITY` |
+| TC-PLN-PERF-01 | 50 end-to-end alert-to-plan timing runs | Recorded in `perf.json`; hard gate max < 60 s |
+| TC-AUD-01 | Concurrent decisions on same incident | Contiguous `audit_event.seq` (`1..N`) with no gaps/duplicates |
+| TC-AUD-02 | Attempt `UPDATE`/`DELETE` on `audit_event` | Rejected by DB immutability trigger |
 | TC-DSP-01 | Approve a valid plan | Cargo moved, total reserved unchanged, audit written |
 | TC-DSP-02 | Old `expectedVersion` | 409, nothing changes |
 | TC-DSP-03 | Second incident's plan is approved first and uses `TRK-01` chilled slots | `PLAN_STALE`, full rollback, replan |
@@ -90,6 +105,28 @@ Run each 10 times in a row. After every one, assert the invariant: for every com
 | TC-CON-05 | Two approvals, same version | One 200, one 409 |
 | TC-CON-06 | Two rescue approvals for different incidents competing for the same target slots, alongside bookings on undeparted trucks | No oversell, no deadlock |
 | TC-CON-07 | Bookings across overlapping compartments | No deadlock error |
+| TC-CON-08 | Mixed sizes (1, 2, 3, 6 pallets) with random arrival order | Invariants hold, zero partial shipments |
+| TC-CON-11 | 20 managers approve across all plans at once | Exactly 1 x 200, 19 x 409, one approved plan |
+| TC-CON-12 | 50 different `eventId` alerts for same compartment at once | Exactly one open incident, plans generated once |
+| TC-CON-13 | 20 concurrent override attempts on same incident | Exactly one wins, invariants hold |
+
+## Browser E2E suites
+
+| ID | Scenario | Expect |
+|---|---|---|
+| E2E-01 | Split booking across two trucks in drawer | Both compartment strips and API data match |
+| E2E-02 | Over-capacity booking | Exact `INSUFFICIENT_CAPACITY` message in `role="status"`, capacity unchanged |
+| E2E-03 | Flash surge from Demo tools | Booked equals free slots, 0 oversold, UI strips equal API |
+| E2E-04 | Break `TRK-03` chilled | Incident and 2 full-rescue plans within 60 s |
+| E2E-05 | Approve plan via keyboard | Cargo moves, shipment statuses change, audit entry survives reload |
+| E2E-06 | Two browser contexts approve different plans | One `Approved`, one `Conflict`, one audit approval & one audit conflict |
+| E2E-07 | Retry storm from Demo tools | One shipment created, `IDEMPOTENT REPLAY` shown |
+| E2E-08 | Break `TRK-04` frozen | 1 partial plan, `3 pallets stranded`, confirmation dialog required |
+| E2E-09 | Target filled by rival approval before browser approves | `Stale plan` banner shown, conflict audit recorded |
+| E2E-10 | Break compartment with zero rescue capacity | `NO_CAPACITY` state shown |
+| E2E-11 | Override after cargo pickup | Blocked with `409 ALREADY_PICKED_UP` |
+| E2E-12 | Degraded mode with Redis stopped | Booking succeeds; alert processed after Redis restored |
+| E2E-A11Y-01 | Tablet 768px viewport check | No horizontal overflow |
 
 Use distinct partner IDs, or raise the rate limit in the test environment, so the limiter does not hide the result.
 
@@ -99,21 +136,21 @@ Use distinct partner IDs, or raise the rate limit in the test environment, so th
 
 | Requirement | Tests |
 |---|---|
-| FR-INV-01, 02 | BKG-01, BKG-06, CON-01 |
-| FR-BKG-01 to 04 | ALC-01 to 04, BKG-01 to 05, BKG-07, CON-02, CON-07 |
-| FR-IDM-01 to 04 | IDM-01 to 04, ALT-02, CON-03, CON-04 |
-| FR-TRF-01 to 03 | TRF-01 to 03, IDM-03 |
-| FR-ALT-01 to 05 | ALT-01 to 07 |
-| FR-PLN-01 to 05 | PLN-01 to 07 |
-| FR-DSP-01 to 05 | DSP-01 to 06, CON-05, CON-06 |
+| FR-INV-01, 02 | BKG-01, BKG-06, CON-01, CON-08 |
+| FR-BKG-01 to 04 | ALC-01 to 04, ALC-PROP-01, BKG-01 to 05, BKG-07, CON-02, CON-07, CON-08 |
+| FR-IDM-01 to 04 | IDM-01 to 07, ALT-02, CON-03, CON-04, CON-12 |
+| FR-TRF-01 to 03 | TRF-01 to 05, IDM-03 |
+| FR-ALT-01 to 05 | ALT-01 to 09, CON-12 |
+| FR-PLN-01 to 05 | PLN-01 to 07, PLN-ADV-01, PLN-PROP-01, PLN-INT-01 to 03 |
+| FR-DSP-01 to 05 | DSP-01 to 06, CON-05, CON-06, CON-11, CON-13 |
 | FR-SHP-01 | DSP-07 |
-| FR-AUD-01 | DSP-01 |
-| FR-UI-01, 02 | E2E-01 to 09 |
-| FR-UI-03 | E2E-01, E2E-09 |
+| FR-AUD-01 | DSP-01, AUD-01, AUD-02 |
+| FR-UI-01, 02 | E2E-01 to 12, E2E-A11Y-01 |
+| FR-UI-03 | E2E-01, E2E-02, E2E-09 |
 | FR-UI-04 | Optional / manual (Could, lowest priority) |
 | NFR-PERF-01, 02 | CON-01 |
-| NFR-PERF-03 | E2E-04 |
-| NFR-REL-01, 02, 05 | TRF-04, ALT-04 |
+| NFR-PERF-03 | PLN-PERF-01, E2E-04 |
+| NFR-REL-01, 02, 05 | TRF-04, TRF-05, ALT-04, ALT-08, ALT-09, E2E-12 |
 | NFR-REL-03 | BKG-05 |
 | NFR-REL-04 | ALT-05 |
 | NFR-MAINT-01 | ALC-01 to 04, PLN-01 to 07 |

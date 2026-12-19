@@ -4,7 +4,7 @@
  * - Right (4 cols): Shipment Status Timeline inspector (`Booked → At risk → Rescue approved → Rescued`)
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Search, Snowflake, Thermometer } from "lucide-react";
 
 import { formatClockTime } from "@/lib/fleet-metrics";
@@ -43,11 +43,21 @@ function getChipStyle(status: "ALL" | ShipmentStatus, active: boolean): string {
  * Renders the Shipments workspace (`/shipments`).
  */
 export function ShipmentsPage() {
+  const refreshSnapshot = useConsoleStore((s) => s.refreshSnapshot);
   const shipments = useConsoleStore((s) => s.shipments);
   const startupTime = useConsoleStore((s) => s.startupTime);
   const [filter, setFilter] = useState<"ALL" | ShipmentStatus>("ALL");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (import.meta.env.MODE === "test") return;
+    void refreshSnapshot();
+    const timer = window.setInterval(() => {
+      void refreshSnapshot();
+    }, 1_500);
+    return () => window.clearInterval(timer);
+  }, [refreshSnapshot]);
 
   const filteredShipments = useMemo(() => {
     const q = query.trim().toLowerCase();

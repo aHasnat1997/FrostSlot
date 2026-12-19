@@ -10,6 +10,9 @@
     "check-types": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
   },
+  "dependencies": {
+    "zod": "catalog:"
+  },
   "devDependencies": {
     "@FrostSlot/config": "workspace:*",
     "fast-check": "^4.5.3",

@@ -6,7 +6,7 @@
  * - Row 3: Audit timeline table (8 cols)
  */
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { RefreshCw, Snowflake, Thermometer } from "lucide-react";
 
 import { AuditTrailPanel } from "@/components/console/AuditTrailPanel";
@@ -53,7 +53,17 @@ export function ConsolePage() {
     triggerNoCapacity,
     toggleServerUnreachable,
     resetDemo,
+    refreshSnapshot,
   } = useConsoleStore();
+
+  useEffect(() => {
+    if (import.meta.env.MODE === "test") return;
+    void refreshSnapshot();
+    const timer = window.setInterval(() => {
+      void refreshSnapshot();
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [refreshSnapshot]);
 
   const referenceNow = useMemo(() => new Date(startupTime), [startupTime]);
   const metrics = useMemo(() => computeFleetMetrics(trucks), [trucks]);

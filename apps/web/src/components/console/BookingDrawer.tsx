@@ -97,10 +97,16 @@ export function BookingDrawer({
   const sameHub = watched.originHub === watched.destinationHub;
 
   const preview = useMemo(() => {
-    const spoilageDeadline = buildTodayClockIso(
+    let spoilageDeadline = buildTodayClockIso(
       referenceDate,
       watched.deadlineTime || DEFAULT_DEMO_DEADLINE_TIME,
     );
+    if (
+      watched.deadlineTime === DEFAULT_DEMO_DEADLINE_TIME &&
+      new Date(spoilageDeadline).getTime() < referenceDate.getTime() + 11 * 3_600_000
+    ) {
+      spoilageDeadline = new Date(referenceDate.getTime() + 12 * 3_600_000).toISOString();
+    }
     return computeBookingPreview(trucks, {
       originHub: watched.originHub,
       destinationHub: watched.destinationHub,
@@ -111,6 +117,13 @@ export function BookingDrawer({
   }, [trucks, watched, referenceDate]);
 
   const onValidSubmit = (values: BookingFormValues) => {
+    let spoilageDeadline = buildTodayClockIso(referenceDate, values.deadlineTime);
+    if (
+      values.deadlineTime === DEFAULT_DEMO_DEADLINE_TIME &&
+      new Date(spoilageDeadline).getTime() < referenceDate.getTime() + 11 * 3_600_000
+    ) {
+      spoilageDeadline = new Date(referenceDate.getTime() + 12 * 3_600_000).toISOString();
+    }
     onSubmitBooking({
       partnerId: values.partnerId,
       idempotencyKey: values.idempotencyKey,
@@ -118,7 +131,7 @@ export function BookingDrawer({
       destinationHub: values.destinationHub,
       zone: values.zone,
       pallets: values.pallets,
-      spoilageDeadline: buildTodayClockIso(referenceDate, values.deadlineTime),
+      spoilageDeadline,
     });
   };
 

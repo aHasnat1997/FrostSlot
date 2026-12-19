@@ -89,3 +89,37 @@ export async function removeAuditFaultTrigger(pool: Pool): Promise<void> {
     DROP FUNCTION IF EXISTS qa_fail_audit_insert();
   `);
 }
+
+/**
+ * Installs a PostgreSQL `BEFORE INSERT` trigger on `outbox` that raises
+ * `QA_INJECTED_OUTBOX_FAULT` (`ERRCODE 'P0001'`) to prove alert ingestion rolls
+ * back `alert` and `outbox` atomically without publishing to BullMQ (`TC-ALT-09`).
+ *
+ * @param pool - Active PostgreSQL pool.
+ */
+export async function installOutboxFaultTrigger(pool: Pool): Promise<void> {
+  await removeOutboxFaultTrigger(pool);
+
+  await pool.query(`
+    CREATE FUNCTION qa_fail_outbox_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'QA_INJECTED_OUTBOX_FAULT'
+        USING ERRCODE = 'P0001';
+    END $$;
+    CREATE TRIGGER trg_qa_fail_outbox_insert
+      BEFORE INSERT ON outbox
+      FOR EACH ROW EXECUTE FUNCTION qa_fail_outbox_insert();
+  `);
+}
+
+/**
+ * Removes the outbox fault injection trigger and function.
+ *
+ * @param pool - Active PostgreSQL pool.
+ */
+export async function removeOutboxFaultTrigger(pool: Pool): Promise<void> {
+  await pool.query(`
+    DROP TRIGGER IF EXISTS trg_qa_fail_outbox_insert ON outbox;
+    DROP FUNCTION IF EXISTS qa_fail_outbox_insert();
+  `);
+}

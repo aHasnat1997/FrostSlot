@@ -1,18 +1,21 @@
 import { type MiddlewareConsumer, Module, type NestModule } from "@nestjs/common";
 
+import { AlertsModule } from "./alerts/alerts.module";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 import { BookingsModule } from "./bookings/bookings.module";
 import { CommonModule } from "./common/common.module";
+import { ConsoleModule } from "./console/console.module";
 import { HealthController } from "./health.controller";
-import { InFlightMiddleware, InFlightTracker } from "./test-support/in-flight.middleware";
+import { InFlightMiddleware } from "./test-support/in-flight.middleware";
+import { RescueModule } from "./rescue/rescue.module";
 import { TestSupportController } from "./test-support/test-support.controller";
 import { TrpcModule } from "./trpc/trpc.module";
 
 @Module({
-  imports: [CommonModule, BookingsModule, TrpcModule],
+  imports: [CommonModule, BookingsModule, AlertsModule, RescueModule, ConsoleModule, TrpcModule],
   controllers: [AppController, HealthController, TestSupportController],
-  providers: [AppService, InFlightTracker],
+  providers: [AppService],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

@@ -43,3 +43,124 @@
 - **Type-check & build after final restore:**
   - `CI=true NX_DAEMON=false bun run check-types`: 6/6 projects passed (`@FrostSlot/domain`, `@FrostSlot/db`, `@FrostSlot/qa`, `@FrostSlot/api`, `server`, `web`).
   - `bun run --filter server build`: built cleanly in `999ms`.
+
+## Slice 2 — P2 (Idempotency, `externalRef`, Redis Safety, Alerts, Outbox Relay & Worker)
+
+- **New dependencies & env defaults:**
+  - Added `bullmq: ^5.61.0` to `apps/server/package.json`.
+  - Added `OUTBOX_POLL_MS` (`100`), `WORKER_BACKOFF_MS` (`100`), `AVAIL_CACHE_TTL_SEC` (`2`) to `packages/env/src/server.ts`.
+  - Added `installOutboxFaultTrigger` / `removeOutboxFaultTrigger` to `packages/qa/lib/fault-injection.ts`.
+  - Added `bookingTxCount` tracking to `InFlightTracker` (`apps/server/src/test-support/in-flight.middleware.ts`) and moved `InFlightTracker` + `RedisService` into global `CommonModule`.
+  - Updated `POST /api/test/reset` to obliterate BullMQ queues (`alert-processing`, `rescue-planning`, `dead-letter`) and flush Redis (fail-open if Redis is down).
+- **RED baseline before Slice 2 implementation:**
+  - `idempotency`, `traffic`, `alerts` integration suites: `16 failed | 5 passed (21)` (`404` on `/api/alerts`, missing `worker-runtime`, missing idempotency/traffic behaviors).
+  - `concurrency -t "TC-CON-03|TC-CON-04|TC-CON-12"`: `3 failed | 6 skipped (9)` (`TC-CON-03`: 19 non-201s; `TC-CON-04`: missing `worker-runtime`; `TC-CON-12`: 19 non-201/409s).
+- **Restored clean GREEN verification:**
+  - `bun run --filter @FrostSlot/domain test`: `5 passed | 6 todo (11)`.
+  - `bun run --cwd packages/qa vitest run --reporter=verbose`: `19 passed (19)` (`HARNESS-DRIFT-01` `676ms`, `HARNESS-CONC-01` `observedMaxInFlight=100` `p95Ms=164.891ms`, `HARNESS-06` `startSpreadMs=0.172ms`, `HARNESS-BURST-02` `startSpreadMs=0.133ms`).
+  - `bun run --cwd apps/server vitest run --reporter=verbose`: `35 passed | 8 todo (43)` (`5 passed | 1 skipped (6)` files), `assertInvariants(pool)` green in every `afterEach`:
+    - `TC-CON-01 x10`: `p50Max=287.19ms`, `p95Max=349.46ms`, `maxLatency=355.21ms`, `observedMaxInFlight=500`, `0` `5xx`.
+    - `TC-CON-02 x10`, `TC-CON-03 x10`, `TC-CON-04 x10`, `TC-CON-12 x10`, `TC-CON-07 x10`, `TC-CON-08 x10`: all passed (10 runs each).
+    - `TC-BKG-01..07`: 7/7 passed.
+    - `TC-IDM-01..07`: 7/7 passed.
+    - `TC-TRF-01..05`: 5/5 passed (including Redis down fail-open and poisoned cache safety).
+    - `TC-ALT-01..09`: 9/9 passed (including Redis down durability, duplicate job delivery, 3-attempt retry to DLQ + `job_failure`, compartment-level failure isolation, worker stop/restart, and outbox fault rollback).
+    - `TC-DSP-01..06` and `TC-CON-05..06` remain `it.todo` for Slices 3 & 4.
+  - `CI=true NX_DAEMON=false bun run check-types`: 6/6 projects passed.
+  - `bun run --filter server build`: built cleanly in `869ms`.
+- **Slice 2 mutation proofs (in-place edits, then restored clean):**
+  - **M3** (skip `idempotency_key` pre-check & claim): `TC-CON-03` failed (`expected 19 non-201 responses to be 0`).
+  - **M9** (trust Redis `avail` cache `>= pallets`): `TC-TRF-05` failed (`expected 2 to be 10` — oversold 2 real slots).
+  - **M11** (publish alert job directly to BullMQ before DB commit): `TC-ALT-09` failed (`expected 1 to be +0` queued jobs after outbox fault rollback).
+- **Note:** During `TC-ALT-04` and `TC-TRF-04`, `ioredis` printed transient `ECONNREFUSED 127.0.0.1:6380` stderr lines while `test-redis` was intentionally stopped; all assertions passed and Redis was restored healthy in `finally`.
+
+## Slice 3 — P3 (Rescue Planner, Advisor Boundary, Planning Worker & Stale/Partial Approval)
+
+- **New domain modules (`@FrostSlot/domain`, added `zod` catalog dep):**
+  - `packages/domain/src/planner.ts` (`generateRescuePlans`): enforces lane, zone, `HEALTHY`, non-source, free capacity, `eta <= deliverBy`, `transferDoneBy <= spoilageDeadline`; allows `EN_ROUTE` trucks; ranks up to 3 deduplicated plans (`FASTEST` before `BALANCED`, `FEWEST_TRUCKS`); returns `PARTIAL` ONLY when full rescue is impossible (`TC-PLN-07`), or `NO_CAPACITY` when zero pallets fit.
+  - `packages/domain/src/advisor.ts` (`applyAdvisorSafely`, `LocalDeterministicAdvisor`): strict Zod schema, timeout enforcement, exact 1-to-1 permutation check on `planKey`s; discards invalid/malformed/timed-out/adversarial outputs and falls back to `RULES`.
+- **Server rescue pipeline (`apps/server/src/rescue/`):**
+  - `rescue-planner.service.ts` (`processRescuePlanningJob`): locks `incident FOR UPDATE`, builds candidate compartments, persists `rescue_plan` + `rescue_plan_move` rows (next generation, preserving `STALE`/`APPROVED` history), or sets `NO_CAPACITY` + `STRANDED`.
+  - Wired BullMQ `rescue-planning` worker (with retry + `dead-letter` + `job_failure`) into `apps/server/src/alerts/worker-runtime.ts`.
+  - `dispatcher.service.ts` + `rescue.controller.ts` (`POST /api/incidents/:id/approve`): locks `incident` first then compartments in ascending `id`, checks `expectedVersion`, enforces `confirmPartial: true` on partial plans, revalidates capacity/health/ETA/deadline (else rolls back, marks `STALE`, logs `RESCUE_STALE` with contiguous `audit_seq`, emits replan outbox job, returns `409 PLAN_STALE`), moves cargo atomically preserving residual active allocations on partial moves (total reserved unchanged), transitions shipment states (`FR-SHP-01`), and invalidates Redis cache.
+  - Enriched `GET /api/incidents/:id` with `plans` (including `moves`) and `auditEvents` ordered by `seq`.
+- **RED baseline before Slice 3 implementation:**
+  - `packages/domain`: `planner.test.ts` failed with `Cannot find module '../advisor'`.
+  - `apps/server` (`dispatcher` + `rescue-planning`): `TC-DSP-03`, `TC-DSP-06`, `TC-PLN-INT-01`, `TC-PLN-INT-02` timed out waiting for the missing `rescue-planning` worker (cancelled after confirming 4 RED failures).
+- **Restored clean GREEN verification (after M5, M8, M12 reverted):**
+  - `bun run --filter @FrostSlot/domain test`: `14 passed (14)` (`allocation`: 5/5, `planner`: 9/9 including `TC-PLN-01..07`, `TC-PLN-ADV-01`, `TC-PLN-PROP-01` 200 fast-check runs).
+  - `bun run --cwd packages/qa vitest run --reporter=verbose`: `19 passed (19)` (`HARNESS-DRIFT-01` `682ms`, `HARNESS-CONC-01` `observedMaxInFlight=100` `p95Ms=165.293ms`).
+  - `bun run --cwd apps/server vitest run --reporter=verbose`: `41 passed | 7 todo (48)` (`7 passed (7)` files), `assertInvariants(pool)` green in every `afterEach`:
+    - `TC-PLN-INT-01` (demo seed `TRK-03 CHILLED`): 2 full-rescue plans (`FASTEST` before `BALANCED`, 0 stranded), `TRK-03 FROZEN` stayed `HEALTHY`.
+    - `TC-PLN-INT-02` (demo seed `TRK-04 FROZEN`): 1 partial plan, `palletsPlaced=2`, `palletsStranded=3`.
+    - `TC-PLN-INT-03`: `NO_CAPACITY`, affected shipment `STRANDED`.
+    - `TC-PLN-PERF-01` (`packages/qa/reports/perf.json`): `runs=50`, `p50Ms=78.26ms`, `p95Ms=103.3ms` (`< 5000ms`), `maxMs=106.05ms` (`< 60000ms`), `passed=true`.
+    - `TC-DSP-03`: `409 PLAN_STALE`, plan marked `STALE`, `RESCUE_STALE` audit event (`seq=1`), replan transitioned Incident A to `NO_CAPACITY`.
+    - `TC-DSP-06`: `400 PARTIAL_CONFIRMATION_REQUIRED` without confirmation; `200` with `confirmPartial: true` leaving residual active allocation & marking shipment `STRANDED`.
+    - `TC-CON-01 x10`: `p50Max=303.88ms`, `p95Max=394.24ms`, `maxLatency=401.74ms`, `observedMaxInFlight=500`, `0` `5xx`.
+    - `TC-DSP-01`, `02`, `04`, `05`, `07` and `TC-CON-05`, `06` remain `it.todo` for Slice 4.
+  - `CI=true NX_DAEMON=false bun run check-types`: 6/6 projects passed.
+  - `bun run --filter server build`: built cleanly in `846ms`.
+- **Slice 3 mutation proofs (in-place edits, then restored clean):**
+  - **M5** (skip revalidation at approval): `TC-DSP-03` failed (`expected 500 to be 409`).
+  - **M8** (planner ignores `zone`): `TC-PLN-01` failed (`expected false to be true`).
+  - **M12** (advisor allowed to inject `moves`): `TC-PLN-ADV-01` failed (`expected false to be true`).
+
+## Slice 4 — P4 (Dispatcher Decisions, Override/Pickup, 20-Manager Concurrency & Audit Immutability)
+
+- **Added endpoints (`apps/server/src/rescue/`):**
+  - `POST /api/incidents/:id/pickup` (`completePickup`): locks `incident FOR UPDATE`, checks `APPROVED` + `expectedVersion`, transitions active `RESCUE_APPROVED` shipments to `RESCUED`, sets `incident.status = 'COMPLETED'`, bumps `version` + `audit_seq`, appends `PICKUP_COMPLETED` audit event (logs `RESCUE_CONFLICT` on stale/invalid state; returns `409 ALREADY_PICKED_UP` if already completed).
+  - `POST /api/incidents/:id/override` (`overridePlan`): locks `incident` first then all affected compartments ascending by `BigInt(id)`; blocks completed incidents with `409 ALREADY_PICKED_UP` + `OVERRIDE_BLOCKED` audit; checks `expectedVersion`; validates post-release capacity (`virtualReserved = reserved - released`) + health + ETA + deadline (else rolls back, marks `STALE`, logs `RESCUE_STALE`, emits replan outbox); releases old plan allocations (`RELEASED`), applies net `reserved` delta per compartment ascending (never transiently trips `CHECK`), inserts new allocations (+ residual on partial), updates shipment statuses, supersedes old plan before approving new plan (`uq_plan_approved`), bumps `version` + `audit_seq`, logs `RESCUE_OVERRIDDEN`, and invalidates Redis cache.
+- **RED baseline before `/pickup` and `/override` implementation:**
+  - `dispatcher.integration.test.ts`: `4 failed | 5 passed (9)` (`TC-DSP-04`, `TC-DSP-05`, `TC-DSP-07` failed `404`; `TC-AUD-01` stopped at seq 2).
+- **Restored clean GREEN verification (after M4, M6, M10 reverted):**
+  - `bun run --filter @FrostSlot/domain test`: `14 passed (14)`.
+  - `bun run --cwd packages/qa vitest run --reporter=verbose`: `19 passed (19)` (`HARNESS-DRIFT-01` `675ms`, `HARNESS-CONC-01` `observedMaxInFlight=100` `p95Ms=165.062ms`).
+  - `bun run --cwd apps/server vitest run --reporter=verbose`: `52 passed (52)` (`7 passed (7)` files, **0 `it.todo` remaining**), `assertInvariants(pool)` green in every `afterEach`:
+    - `dispatcher.integration.test.ts`: `TC-DSP-01..07`, `TC-AUD-01..02` (`9/9` passed, including audit-fault rollback, override net-delta swap, blocked override after pickup, full shipment lifecycle, contiguous `audit_seq 1..5`, and append-only trigger rejection).
+    - `concurrency.test.ts` (**10 runs each**, `11/11` passed):
+      - `TC-CON-01 x10`: `p50Max=273.46ms`, `p95Max=332.30ms`, `maxLatency=336.65ms`, `observedMaxInFlight=500`, `0` `5xx`.
+      - `TC-CON-05 x10`: 2 concurrent approvals on same version -> `1x200`, `1x409`, `seq [1, 2]`.
+      - `TC-CON-06 x10`: 2 competing rescue approvals on 2 shared `SCHEDULED` compartments racing 20 3-pallet bookings -> `0` deadlocks, `0` `5xx`, `<= 1` approved.
+      - `TC-CON-11 x10`: 20 managers approving across plans -> `1x200`, `19x409`, 20 contiguous audit rows (`1 RESCUE_APPROVED`, `19 RESCUE_CONFLICT`).
+      - `TC-CON-13 x10`: 20 concurrent overrides before pickup -> `1x200`, `19x409`, 21 contiguous audit rows.
+      - `TC-CON-02`, `03`, `04`, `07`, `08`, `12` x10: all passed.
+    - `TC-PLN-PERF-01`: `runs=50`, `p50Ms=78.32ms`, `p95Ms=103.36ms`, `maxMs=106.18ms`.
+  - `CI=true NX_DAEMON=false bun run check-types`: 6/6 projects passed.
+  - `bun run --filter server build`: built cleanly in `1014ms`.
+- **Slice 4 mutation proofs (in-place edits, then restored clean) — 12 / 12 total mutations verified:**
+  - **M4** (skip `expectedVersion`/status check on approve): `TC-CON-11` failed (`expected [] to have a length of 19` for `RESCUE_CONFLICT` audit entries).
+  - **M6** (reverse compartment lock order `DESC`, one row at a time): `TC-CON-06` failed (`9` `5xx` deadlock errors).
+  - **M10** (write `RESCUE_APPROVED` `audit_event` after `COMMIT`): `TC-DSP-01` failed (`audits: "0"` while `inc_status: "APPROVED"`, `plan_status: "APPROVED"`).
+
+## Slice 5 — Console Live Wiring, Playwright E2E, Automated Mutations, Traceability & CI (Complete)
+
+- **Backend Console Read/Action APIs (`apps/server/src/console/`):**
+  - `GET /api/trucks`, `GET /api/console/snapshot`, `POST /api/incidents/:id/replan`, `POST /api/system/jobs/:id/retry`.
+- **Web Console (`apps/web/`):**
+  - Live API client (`src/lib/api-client.ts`) and Vite proxy (`vite.config.ts`) wired into `useConsoleStore.ts` (mock fallback preserved in Vitest `test` mode).
+  - Fixed two TypeScript issues caught by `web:check-types` (`as BookingOutcome` in `useConsoleStore.ts` mock branch and `TestPool = ReturnType<typeof createTestPool>` in `apps/web/e2e/fixtures.ts`).
+- **Playwright E2E (`bun run qa:e2e`, `workers: 1`, `retries: 0`, real stack on isolated ports `5055`/`5175`):**
+  - Installed Chrome Headless Shell `160.0.8195.19` (`chromium_headless_shell-1259`).
+  - Added HTML + JUnit reporters (`playwright-report/junit.xml`) to `playwright.config.ts`.
+  - Aligned `E2E-01..03` compartment testid selectors (`compartment-TRK-06-CHILLED`, `compartment-TRK-07-CHILLED`) with `TruckCard.tsx`.
+  - Result: **`13 passed (22.0s)`** (`E2E-01..12` + `E2E-A11Y-01`), with `assertInvariants(dbPool)` passing after every test.
+- **Automated Mutation Suite (`bun run qa:mutations`):**
+  - **`12/12 CAUGHT`** in `15s` (0 survived, 0 errors), saved to `packages/qa/reports/mutations.json` with clean in-memory restore in `finally`.
+- **Traceability Gate (`bun run qa:traceability`):**
+  - Updated `docs/TEST-PLAN.md` with all added unit/integration/concurrency/E2E IDs and widened `check-traceability.ts` regex for compound IDs.
+  - Result: **`SRS Must requirements checked: 29`, `TEST-PLAN.md test IDs checked: 79`, `TRACEABILITY PASS`**.
+- **QA Scripts & CI:**
+  - Added `qa:unit`, `qa:integration`, `qa:concurrency`, `qa:chaos`, `qa:e2e`, `qa:mutations`, `qa:traceability`, `qa:report`, `qa:all`, `qa:flaky` to root `package.json`.
+  - Updated `.github/workflows/ci.yml` with PostgreSQL 16 (`5433`), Redis 7 (`6380`), full QA suite, Playwright E2E, QA report generation, and artifact uploads (`playwright-report/`, `QA-REPORT.md`, `perf.json`, `mutations.json`).
+  - Generated `packages/qa/reports/QA-REPORT.md` via `bun run qa:report`.
+- **Final Clean Verification:**
+  - `CI=true NX_DAEMON=false bun run check-types`: **`6/6` projects passed (`6.1s`)**.
+  - `bun run --filter server build`: succeeded.
+  - `bun run --filter web build`: succeeded (`357ms`).
+  - `bun run qa:unit`: `@FrostSlot/domain` **`14 passed (14)`**, `web` **`12 passed (12)`**.
+  - `bun run qa:harness`: **`19 passed (19)`** (`12.05s`, `HARNESS-DRIFT-01`, `HARNESS-CONC-01` `observedMaxInFlight=100`, `HARNESS-CHAOS-01`).
+  - `bun run --cwd apps/server vitest run --reporter=verbose`: **`52 passed (52)`** (`7 passed (7)` files, `42.43s`):
+    - `TC-CON-01 x10`: `p50Max=432.47ms`, `p95Max=517.04ms`, `maxLatency=521.63ms`, `observedMaxInFlight=500`.
+    - `TC-PLN-PERF-01` (`packages/qa/reports/perf.json`): `runs=50`, `p50Ms=78.18ms`, `p95Ms=103.66ms`, `maxMs=106.38ms`.
+  - `git-log.md` verified untouched. No `git add`/`git commit` executed.

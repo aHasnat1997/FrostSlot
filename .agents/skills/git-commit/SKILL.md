@@ -1,34 +1,62 @@
 ---
 name: git-commit
-description: 'Use this skill when the user wants to make a Git commit or split changes into more than one commit. Also use it when the user types "/commit" or asks for a conventional commit. The skill examines the diff, stages the related files, writes a Conventional Commits message, and runs git commit. Do not use it when the user wants only a commit message and no commit. Do not use it to push, open a pull request, rebase, or change the commit history.'
+description: 'Write ONE detailed Conventional Commits message that describes everything changed since the last commit, then stop. Use this skill whenever the user types "/commit", asks for a commit message, asks to "generate a commit", "write my commit", "summarize my changes", "what did I change since the last commit", or wants a message to review and copy. The skill only reads the repository. It never stages files, never commits, never pushes, and never changes history. Output is a single commit message in one code block, with no other text. Do not use it to run git commit, split changes into several commits, open a pull request, rebase, or amend.'
 license: MIT
-compatibility: "Requires Git. The `--resolved` option of `git add` requires Git 2.56 or later. Older versions use the fallback in step 3."
+compatibility: "Requires Git. Read-only commands only."
 allowed-tools: shell(git:*)
 ---
 
-# Git Commit with Conventional Commits
+# Git Commit Message (message only)
 
-Make Git commits that follow the [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) specification. Get the type, the scope, and the summary from the diff.
+Read the changes since the last commit and write **one** commit message in the
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) format.
+The user will review it and copy it into Git by hand.
 
-## Message Format
+## Hard rules
+
+- **Read-only.** Run only commands that read: `git status`, `git diff`, `git log`,
+  `git show`, `git ls-files`, `git rev-parse`, `git branch --show-current`, and
+  file reads. Never run `git add`, `git commit`, `git reset`, `git restore`,
+  `git checkout`, `git stash`, `git push`, `git rebase`, or `git clean`.
+- **One message.** Do not suggest splitting the work into several commits.
+- **Message only.** The whole reply is the commit message inside one code block.
+  No greeting, no explanation, no "here is your commit", no follow-up question.
+  The only allowed extra line is the secret warning in step 5.
+- **Everything since the last commit.** Include staged changes, unstaged changes,
+  and new untracked files. Do not look at the staged files only.
+
+## Output format
 
 ```text
 <type>(<scope>): <summary>
 
-<body>
+<intro paragraph: what this change does and why>
+
+<Area 1>:
+- <what changed, and why when it matters>
+- <what changed>
+
+<Area 2>:
+- <what changed>
+- <what changed>
 
 <footer>
 ```
 
-- The scope, the body, and the footer are optional. Without a scope, write `<type>: <summary>`.
-- Write the summary in the imperative mood: "add", not "added" or "adds".
-- Keep the first line at 72 characters or less. Do not put a period at the end.
-- In the body, tell what changed and why.
-- Write each footer as `Token: value` or `Token #value`, for example `Refs: #456` or `Closes #123`. Conventional Commits accepts the two forms, but Git reads only `Token: value` as a trailer. In a token, use `-` in place of a space.
+### Subject line
 
-## Types
+- Format: `<type>(<scope>): <summary>`. Without a scope: `<type>: <summary>`.
+- Imperative mood: "add", not "added" or "adds".
+- 72 characters or less. No period at the end.
+- Pick the type for the **main** purpose of the whole change.
+- Pick the scope from the main module or app, for example `backend`, `alerts`, `web`.
+  In a monorepo, use the package or app name. Drop the scope if the change covers
+  many unrelated areas.
 
-Conventional Commits defines only `feat` and `fix`. The other types come from the Angular convention ([`@commitlint/config-conventional`](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional)). If the repository has its own list, use that list.
+### Types
+
+Use the repository's own list if it has one (check commitlint config and
+`CONTRIBUTING.md`). Otherwise:
 
 | Type       | Use it for                                   |
 | ---------- | -------------------------------------------- |
@@ -44,120 +72,155 @@ Conventional Commits defines only `feat` and `fix`. The other types come from th
 | `chore`    | Other maintenance                            |
 | `revert`   | A revert of an earlier commit                |
 
-## Breaking Changes
+### Body: write it like a senior engineer
 
-Put `!` before the colon, or add a `BREAKING CHANGE:` footer. Write the token in uppercase. `BREAKING-CHANGE:` is also correct.
+The body is what makes the message useful. Write it for a teammate who reads
+`git log` six months later.
 
-```text
-feat(api)!: remove the v1 endpoints
+- Start with one short paragraph: what the change does and **why** it exists.
+- Then group the details by area, one heading per area, each followed by `- ` lines.
+  Good areas: a module, a service, an app, `Database`, `API`, `Config`, `Tests`,
+  `Dependencies`, `Docs`.
+- Each bullet says what changed. Add the reason when it is not obvious from the
+  code, for example a design choice, a trade-off, a fix for a specific failure.
+- Name real things: files, modules, classes, functions, endpoints, env variables,
+  tables, queues. Do not write vague lines like "update code" or "fix stuff".
+- Mention what a reviewer or deployer must know: migrations, new env variables,
+  new services, changed behavior, removed code, new dependencies.
+- Wrap lines at about 72 characters.
 
-BREAKING CHANGE: Clients must use the v2 endpoints.
-```
+**Scale the length to the size of the change:**
+
+| Size of change                 | Body                                          |
+| ------------------------------ | --------------------------------------------- |
+| Tiny (1 file, a few lines)     | One or two lines, or no body                  |
+| Small (a few files)            | A short intro and 3 to 6 bullets              |
+| Medium (a feature, a refactor) | An intro and 6 to 10 bullets in 2 to 4 groups |
+| Large (many files or modules)  | An intro and 10 or more bullets in groups     |
+
+Do not pad. Every line must come from the real diff.
+
+### Footer
+
+- `BREAKING CHANGE: <what breaks and how to migrate>` when behavior or an API
+  breaks. Also add `!` before the colon in the subject.
+- `Refs: #123` or `Closes: #123` only when the user, the branch name, or recent
+  commits give a real issue number. Never invent one.
+- Omit the footer if there is nothing to put in it.
 
 ## Workflow
 
-### 1. Read the repository rules
+### 1. Find the commit rules
 
-Find the commit rules before you write a message:
+Run these. Skip any that do not exist:
 
-- A commitlint configuration, for example `commitlint.config.js` or `.commitlintrc.json`.
-- `CONTRIBUTING.md`.
-- The recent messages: `git log --oneline -10`.
+```bash
+git --no-pager log --oneline -10
+git branch --show-current
+```
 
-If a repository rule is different from this skill, use the repository rule.
+Look for `commitlint.config.*`, `.commitlintrc*`, and `CONTRIBUTING.md`. If the
+repository has a rule that differs from this skill, follow the repository rule
+for the type list, the scope names, and the language.
 
-### 2. Examine the changes
+### 2. Collect the changes since the last commit
 
 ```bash
 git status --porcelain
-git diff --staged
-git diff
+git --no-pager diff HEAD --stat
+git --no-pager diff HEAD --numstat
+git ls-files --others --exclude-standard
 ```
 
-If there are no changes, run the checks at the start of step 3. If they find `MERGE_HEAD`, continue. If not, tell the user what `git status --long` shows. Do not make an empty commit.
+- `git diff HEAD` covers staged and unstaged changes together.
+- If the repository has no commit yet (`git rev-parse HEAD` fails), use
+  `git --no-pager diff --cached` and treat the whole project as new.
+- If `git status --porcelain` is empty, reply with exactly this line and stop:
+  `No changes since the last commit.`
+- Renames and moves show as `R` in the status. Describe them as moves, not as a
+  delete plus an add.
 
-### 3. Stage the files
+### 3. Read the real diff
 
-First, check for an operation in progress. Run each command alone. Do not chain them with `&&`. In a subdirectory, run every command in this step as `git -C <root> ...`. `git rev-parse --show-toplevel` prints the root.
+Read the diff for every file that carries meaning. Use pathspecs to keep noise out
+of the output:
 
 ```bash
-git rev-parse -q --verify --symbolic-full-name MERGE_HEAD
-git rev-parse -q --verify --symbolic-full-name CHERRY_PICK_HEAD
-git rev-parse -q --verify --symbolic-full-name REVERT_HEAD
-git diff --name-only --diff-filter=U --no-relative
-git status --long
+git --no-pager diff HEAD -- . ':(exclude)*.lock' ':(exclude)bun.lock' \
+  ':(exclude)package-lock.json' ':(exclude)pnpm-lock.yaml' \
+  ':(exclude)yarn.lock' ':(exclude).nx/workspace-data'
 ```
 
-A `rev-parse` command prints a ref name if its operation is in progress. If not, the command prints nothing and exits with status 1. The `git diff` command lists unmerged files. It finds conflicts that have no ref, for example from `git stash pop`. `git status --long` shows the other cases.
+- Read each untracked file that matters (the first 200 lines are enough to
+  understand it).
+- For a very large diff, read it per folder or per file, starting with the files
+  that have the most changed lines in `--numstat`. Do not guess from file names.
+- Lockfiles, generated files, caches, and build output: do not read them.
+  Summarize them in one bullet, for example "Update lockfiles for the new
+  dependencies". If a lockfile changed but no manifest changed, say so only when
+  it matters.
+- Binary files: name them in one bullet, do not describe the content.
 
-**If an operation is in progress or there are unmerged files**, do not unstage files. Do not split the commit. The index holds the result of the operation. If you unstage a file, Git drops the changes of the other side or removes a conflict entry.
+### 4. Understand before you write
 
-- Stop and tell the user if `git status --long` shows "rebase in progress", "You are in the middle of an am session", "Cherry-pick currently in progress", or "Revert currently in progress".
-- Run `git status --porcelain=v2`. A line that starts with `u` shows an unmerged file. You can resolve the file only if all these conditions are true:
-  - The line starts with `u UU N...` or `u AA N...`.
-  - Each mode on the line is `100644`, `100755`, or `000000`.
-  - `git diff --no-relative` does not show `Binary files differ` for the file.
-- Ask the user how to resolve all other unmerged files. Git cannot find conflict markers in these files. `git add --resolved` and the checks below stage these files without a warning. Stage each of these files only after the user resolves it: `git add -- <path>`.
-- With Git 2.56 or later, stage the files that you can resolve with `git add --resolved -- <paths>`.
-- With older Git, check those files and stage them:
+Answer these for yourself. Do not print the answers.
 
-```bash
-git diff --check -- path/to/file1 path/to/file2
-git add -- path/to/file1 path/to/file2
+1. What is the main purpose of the whole change? This decides the type and the subject.
+2. What are the separate areas of work? These become the groups in the body.
+3. What would a reviewer or a deployer need to know?
+4. Is any behavior or API breaking?
+
+If the changes mix unrelated work, still write one message. Choose the type for the
+dominant change and give each unrelated part its own group in the body.
+
+### 5. Write the message
+
+Follow "Output format" above. Before you answer, check:
+
+- The subject is 72 characters or less, imperative, and has no period.
+- Every bullet is true for this diff. Remove anything you did not see.
+- No secret values, tokens, or passwords appear in the message.
+- The reply holds one code block and nothing else.
+
+If the changes include secret-looking files (`.env`, `credentials.json`, private
+keys, API tokens in the diff), write the message without any secret value and add
+one line after the code block: `Warning: <path> looks like it contains secrets.
+Check it before you commit.` This is the only allowed text outside the code block.
+
+## Example
+
+For a diff that adds an alerts module and a Redis service to a backend:
+
+```text
+feat(backend): implement alerts module and Redis service for worker runtime
+
+Add an alerts module and a shared Redis service so the backend worker can
+create, queue, and deliver alerts without blocking API requests. Alert
+processing moves to a background worker so slow deliveries no longer delay
+the HTTP response.
+
+Alerts module:
+- Add AlertsModule with AlertsController and AlertsService
+- Add POST /alerts to create an alert and GET /alerts for the paged list
+- Add CreateAlertDto with class-validator rules for severity and channel
+- Add the Alert model and migration with an index on (status, created_at)
+
+Redis service:
+- Add a global RedisModule that exposes one shared ioredis client
+- Read REDIS_URL from config and fail fast on startup when it is missing
+- Close the connection on module destroy to avoid hanging worker processes
+
+Worker runtime:
+- Add AlertsProcessor that reads queued alerts and retries failures up to 3
+  times with exponential backoff
+- Register the worker in main.worker.ts, separate from the HTTP entry point
+
+Config and dependencies:
+- Add REDIS_URL to .env.example and the config schema
+- Add ioredis and bullmq, and update bun.lock
+
+Tests:
+- Add unit tests for AlertsService and an e2e test for POST /alerts
+
+BREAKING CHANGE: The backend now requires REDIS_URL to start.
 ```
-
-- Stage the files only if `git diff --check` finds no "leftover conflict marker" line. Ignore whitespace warnings from the other branch.
-- Then, with any Git version, run `git diff --name-only --no-relative` and `git ls-files --others --exclude-standard`. They list edits in other files. Skip the files that are still unmerged.
-- Show these paths to the user. Ask if they belong to the commit. Stage only the approved paths with `git add -- <paths>`.
-- Git quotes some paths, for example paths with non-ASCII characters. `git add` fails for a quoted path. Ask the user about these files.
-
-**If there is no operation and no unmerged file**, put one logical change in each commit. If the staged files contain more than one change, first unstage the files of the other changes. Then stage the files for this change:
-
-```bash
-git reset -q -- path/to/other-file1 path/to/other-file2
-git add -- path/to/file1 path/to/file2
-git add -- '*.test.*'
-git add -- src/components/
-```
-
-- Put a glob in quotes. Without quotes, the shell expands the glob and does not find the files in subdirectories.
-- Do not use `git add -p` or `git add -i`. These commands wait for input from a person.
-- Examine the list of staged files with `git diff --staged --name-only`. Do not commit secrets, for example `.env` files, `credentials.json`, or private keys.
-
-### 4. Write the message
-
-Get each part from the diff:
-
-- **Type**: The kind of change.
-- **Scope**: The module or the area that the change affects.
-- **Summary**: What changed, in one line.
-
-### 5. Commit
-
-When step 3 finds `MERGE_HEAD`, `CHERRY_PICK_HEAD`, or `REVERT_HEAD`, run `git commit --no-edit` with no paths and no `--cleanup` option. This keeps the message that Git prepared. Do not write a new `-m` message. The message can keep the `Conflicts:` comment lines from Git. Do not remove them.
-
-In all other cases:
-
-Give each paragraph with a different `-m` option. Git puts a blank line between the paragraphs. This command works in Bash, PowerShell, and other shells.
-
-```bash
-git commit -m "feat(auth): add token refresh"
-git commit -m "fix(parser): accept empty input" -m "An empty file caused a crash." -m "Closes: #123"
-```
-
-For a long message, write the message to a temporary file. Then run `git commit -F <file>`.
-
-### 6. Make sure that the commit is correct
-
-```bash
-git log -1 --stat --first-parent
-git status --porcelain
-```
-
-## Safety Rules
-
-- Do not change the Git configuration.
-- Do not use `--no-verify` unless the user tells you to. Hooks can be in `.git/hooks` or in the Git configuration.
-- If a hook fails, Git does not make the commit. Fix the problem, stage the files again, and run the same `git commit` command again. Do not use `--amend`, because it changes the previous commit.
-- Do not change the commit history unless the user tells you to. Do not use `git reset --hard`, `git rebase`, or the experimental `git history` command.
-- Do not push unless the user tells you to. Do not force push to the default branch.

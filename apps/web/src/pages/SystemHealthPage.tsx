@@ -6,6 +6,7 @@
  * - Bottom Right (4 cols): Failed jobs panel with one-click Retry
  */
 
+import { useEffect } from "react";
 import { CheckCircle2, Cpu, Database, RotateCw, Server, Zap } from "lucide-react";
 
 import { formatClockTime } from "@/lib/fleet-metrics";
@@ -20,6 +21,17 @@ export function SystemHealthPage() {
   const queues = useConsoleStore((s) => s.queues);
   const failedJobs = useConsoleStore((s) => s.failedJobs);
   const retryFailedJob = useConsoleStore((s) => s.retryFailedJob);
+
+  const refreshSnapshot = useConsoleStore((s) => s.refreshSnapshot);
+
+  useEffect(() => {
+    if (import.meta.env.MODE === "test") return;
+    void refreshSnapshot();
+    const timer = window.setInterval(() => {
+      void refreshSnapshot();
+    }, 1_500);
+    return () => window.clearInterval(timer);
+  }, [refreshSnapshot]);
 
   const primaryServices = services.filter((s) => s.id !== "worker");
   const totalWaiting = queues.reduce((sum, q) => sum + q.waiting, 0);

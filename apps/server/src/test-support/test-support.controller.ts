@@ -10,6 +10,7 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
+import { Queue } from "bullmq";
 import Redis from "ioredis";
 
 import { ClockService } from "../common/clock.service";
@@ -120,7 +121,27 @@ export class TestSupportController {
       const redis = new Redis(env.REDIS_URL, {
         maxRetriesPerRequest: 1,
         connectTimeout: 500,
+        enableOfflineQueue: false,
       });
+      redis.on("error", () => {});
+      const queueNames = ["alert-processing", "rescue-planning", "dead-letter"];
+      for (const name of queueNames) {
+        const queueConn = new Redis(env.REDIS_URL, {
+          maxRetriesPerRequest: null,
+          connectTimeout: 500,
+          enableOfflineQueue: false,
+        });
+        queueConn.on("error", () => {});
+        const queue = new Queue(name, { connection: queueConn });
+        try {
+          await queue.obliterate({ force: true });
+        } catch {
+          // Ignore if queue does not exist yet or Redis is unavailable.
+        } finally {
+          await queue.close().catch(() => {});
+          await queueConn.quit().catch(() => {});
+        }
+      }
       await redis.flushall();
       await redis.quit();
     } catch {

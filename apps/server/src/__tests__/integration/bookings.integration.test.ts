@@ -5,10 +5,12 @@
 
 import {
   assertInvariants,
+  createRedisInspector,
   createTestPool,
   FleetFactory,
   httpBurst,
   installAllocationFaultTrigger,
+  type RedisInspector,
   removeAllocationFaultTrigger,
   resetDatabaseSchema,
   TEST_DATABASE_URL,
@@ -33,6 +35,7 @@ interface BookingResponseBody {
 
 describe("Bookings API & inventory invariants (FR-INV-01..02, FR-BKG-01..04, NFR-REL-03)", () => {
   let pool: Pool;
+  let redis: RedisInspector;
   let baseUrl: string;
   let closeApp: () => Promise<void>;
   let clock: TestClock;
@@ -45,6 +48,7 @@ describe("Bookings API & inventory invariants (FR-INV-01..02, FR-BKG-01..04, NFR
     process.env.CORS_ORIGIN = "http://localhost:5173";
 
     pool = createTestPool(25);
+    redis = createRedisInspector(TEST_REDIS_URL);
     clock = new TestClock("2026-12-18T12:00:00.000Z");
 
     const { createApp } = await import("../../app.factory");
@@ -56,12 +60,14 @@ describe("Bookings API & inventory invariants (FR-INV-01..02, FR-BKG-01..04, NFR
 
   afterAll(async () => {
     await closeApp?.();
+    await redis?.close();
     await pool?.end();
   });
 
   beforeEach(async () => {
     clock.reset("2026-12-18T12:00:00.000Z");
     await resetDatabaseSchema(pool);
+    await redis.flushAll();
     factory = new FleetFactory(pool, clock);
     await fetch(`${baseUrl}/api/test/clock`, {
       method: "POST",

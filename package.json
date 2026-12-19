@@ -39,6 +39,16 @@
     "qa:infra:up": "docker compose -f compose.test.yml up -d --wait",
     "qa:infra:down": "docker compose -f compose.test.yml down -v",
     "qa:harness": "bun run --filter @FrostSlot/qa test",
+    "qa:unit": "bun run --filter @FrostSlot/domain test && bun run --filter web test",
+    "qa:integration": "bun run --cwd apps/server vitest run src/__tests__/integration --reporter=verbose",
+    "qa:concurrency": "bun run --cwd apps/server vitest run src/__tests__/concurrency --reporter=verbose",
+    "qa:chaos": "bun run --cwd apps/server vitest run src/__tests__/integration/traffic.integration.test.ts src/__tests__/integration/alerts.integration.test.ts -t \"TC-TRF-04|TC-ALT-04|TC-ALT-08\"",
+    "qa:e2e": "bun run packages/qa/scripts/run-e2e.ts",
+    "qa:mutations": "bun run packages/qa/mutations/runner.ts",
+    "qa:traceability": "bun run packages/qa/scripts/check-traceability.ts",
+    "qa:report": "bun run packages/qa/scripts/generate-qa-report.ts",
+    "qa:all": "bun run qa:traceability && bun run qa:unit && bun run qa:integration && bun run qa:concurrency && bun run qa:e2e && bun run qa:report",
+    "qa:flaky": "bun run qa:concurrency && bun run qa:e2e -- --repeat-each=5",
     "test": "bun run --filter @FrostSlot/domain test && bun run --filter web test && bun run --filter server test && bun run --filter @FrostSlot/api test"
   },
   "dependencies": {

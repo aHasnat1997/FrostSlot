@@ -11,6 +11,7 @@ export class InFlightTracker {
   private current = 0;
   private maxObserved = 0;
   private totalTracked = 0;
+  private bookingTxCount = 0;
 
   enter(): void {
     this.current += 1;
@@ -24,11 +25,22 @@ export class InFlightTracker {
     this.current = Math.max(0, this.current - 1);
   }
 
-  snapshot(): { currentInFlight: number; maxObservedInFlight: number; totalRequests: number } {
+  /** Records a booking transaction opened against PostgreSQL (used by `TC-TRF-02`). */
+  recordBookingTx(): void {
+    this.bookingTxCount += 1;
+  }
+
+  snapshot(): {
+    currentInFlight: number;
+    maxObservedInFlight: number;
+    totalRequests: number;
+    bookingTxCount: number;
+  } {
     return {
       currentInFlight: this.current,
       maxObservedInFlight: this.maxObserved,
       totalRequests: this.totalTracked,
+      bookingTxCount: this.bookingTxCount,
     };
   }
 
@@ -36,6 +48,7 @@ export class InFlightTracker {
     this.current = 0;
     this.maxObserved = 0;
     this.totalTracked = 0;
+    this.bookingTxCount = 0;
   }
 }
 
