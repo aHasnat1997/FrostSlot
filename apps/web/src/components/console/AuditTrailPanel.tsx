@@ -17,7 +17,11 @@ export interface AuditTrailPanelProps {
 function getOutcomeStyle(action: string): { label: string; className: string } {
   if (action === "RESCUE_APPROVED") return { label: "Approved", className: "text-success" };
   if (action === "BOOKING_CREATED") return { label: "Booked", className: "text-success" };
-  if (action === "COOLING_FAILURE") return { label: "Incident opened", className: "text-danger" };
+  if (action === "COOLING_FAILURE" || action === "INCIDENT_OPENED") {
+    return { label: "Incident opened", className: "text-danger" };
+  }
+  if (action === "PLANS_GENERATED") return { label: "Plans ready", className: "text-primary" };
+  if (action === "NO_CAPACITY") return { label: "No capacity", className: "text-danger" };
   if (action === "DECISION_CONFLICT" || action === "RESCUE_CONFLICT") {
     return { label: "Conflict (409)", className: "text-danger" };
   }

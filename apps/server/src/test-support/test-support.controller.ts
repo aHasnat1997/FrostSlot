@@ -124,7 +124,12 @@ export class TestSupportController {
         enableOfflineQueue: false,
       });
       redis.on("error", () => {});
-      const queueNames = ["alert-processing", "rescue-planning", "dead-letter"];
+      const queueNames = [
+        "alert-processing",
+        "rescue-planning",
+        "booking-processing",
+        "dead-letter",
+      ];
       for (const name of queueNames) {
         const queueConn = new Redis(env.REDIS_URL, {
           maxRetriesPerRequest: null,
@@ -142,7 +147,12 @@ export class TestSupportController {
           await queueConn.quit().catch(() => {});
         }
       }
+      const workerHeartbeat = await redis.get("frostslot:worker:heartbeat").catch(() => null);
       await redis.flushall();
+      if (workerHeartbeat) {
+        await redis.set("frostslot:worker:heartbeat", workerHeartbeat, "EX", 8).catch(() => {});
+      }
+      await redis.publish("frostslot:realtime:events", JSON.stringify({ type: "demo:reset" })).catch(() => {});
       await redis.quit();
     } catch {
       // Fail-open if Redis is intentionally stopped during chaos tests.

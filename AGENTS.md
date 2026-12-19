@@ -42,7 +42,7 @@ This file provides context about the project for AI assistants.
 - Framework: nestjs
 - API: trpc + REST (`/api/*`)
 - Validation: zod
-- Queue / Cache: redis + bullmq
+- Queue / Cache / Realtime: redis + bullmq + socket.io + @socket.io/redis-adapter + socket.io-client
 
 ### Database
 
@@ -76,7 +76,8 @@ FrostSlot/
 - `bun test` - Run tests
 - `bun db:push` - Push database schema
 - `bun db:studio` - Open database UI
-- `docker compose up --build` - Start full stack (db, redis, migrate+seed, server, worker, web)
+- `docker compose up --build` - Start multi-replica stack (db, pgbouncer, redis, migrate+seed, server-1..3, worker-1..2, lb on 5050, web on 5173)
+- `bun run qa:load` - Run real single-host Token Bucket, async queue (`booking-processing`), and sold-out cache benchmark (writes `packages/qa/reports/load-bench.json`)
 
 ## Better Fullstack project context
 

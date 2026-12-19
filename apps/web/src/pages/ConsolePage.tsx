@@ -33,9 +33,11 @@ export function ConsolePage() {
     auditEvents,
     bookingDrawerOpen,
     bookingOutcome,
+    resetNotice,
     decisionOutcome,
     partialConfirmOpen,
     serverUnreachable,
+    lastDemoSummary,
     isLoading,
     closeBookingDrawer,
     submitBooking,
@@ -54,16 +56,14 @@ export function ConsolePage() {
     toggleServerUnreachable,
     resetDemo,
     refreshSnapshot,
+    connectRealtime,
   } = useConsoleStore();
 
   useEffect(() => {
     if (import.meta.env.MODE === "test") return;
     void refreshSnapshot();
-    const timer = window.setInterval(() => {
-      void refreshSnapshot();
-    }, 1_000);
-    return () => window.clearInterval(timer);
-  }, [refreshSnapshot]);
+    connectRealtime();
+  }, [refreshSnapshot, connectRealtime]);
 
   const referenceNow = useMemo(() => new Date(startupTime), [startupTime]);
   const metrics = useMemo(() => computeFleetMetrics(trucks), [trucks]);
@@ -99,6 +99,17 @@ export function ConsolePage() {
                 Reconnect
               </button>
             }
+          />
+        </div>
+      ) : null}
+
+      {resetNotice && !bookingOutcome && !bookingDrawerOpen ? (
+        <div className="mb-4">
+          <StatusBanner
+            tone="info"
+            title="Demo reset"
+            message={resetNotice}
+            testId="demo-reset-banner"
           />
         </div>
       ) : null}
@@ -142,7 +153,8 @@ export function ConsolePage() {
           onToggleServerUnreachable={toggleServerUnreachable}
           serverUnreachable={serverUnreachable}
           onReset={resetDemo}
-          lastSummary={bookingOutcome?.message}
+          metrics={metrics}
+          lastSummary={lastDemoSummary}
         />
 
         {/* Bento Tile 5: Fleet 2×3 Sub-Grid (8 cols) */}

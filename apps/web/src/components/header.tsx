@@ -24,6 +24,35 @@ export default function Header() {
   const openBookingDrawer = useConsoleStore((s) => s.openBookingDrawer);
   const resetDemo = useConsoleStore((s) => s.resetDemo);
   const serverUnreachable = useConsoleStore((s) => s.serverUnreachable);
+  const services = useConsoleStore((s) => s.services);
+  const incidents = useConsoleStore((s) => s.incidents);
+  const realtimeConnected = useConsoleStore((s) => s.realtimeConnected);
+  const rateLimitTokens = useConsoleStore((s) => s.rateLimitTokens);
+  const rateLimitMax = useConsoleStore((s) => s.rateLimitMax);
+
+  const openIncidents = incidents.filter((i) => i.status !== "COMPLETED");
+  const hasNoCapacity = openIncidents.some((i) => i.status === "NO_CAPACITY");
+  const offlineService = services.find((svc) => svc.status === "DOWN");
+  const degradedService = services.find((svc) => svc.status === "DEGRADED");
+
+  let statusLabel = "All systems operational";
+  let statusTone: "success" | "warning" | "danger" = "success";
+  if (serverUnreachable) {
+    statusLabel = "Server unreachable";
+    statusTone = "danger";
+  } else if (offlineService) {
+    statusLabel = `Degraded — ${offlineService.name} offline`;
+    statusTone = "warning";
+  } else if (degradedService) {
+    statusLabel = `Degraded — ${degradedService.name}`;
+    statusTone = "warning";
+  } else if (hasNoCapacity) {
+    statusLabel = "Critical — No rescue capacity";
+    statusTone = "danger";
+  } else if (openIncidents.length > 0) {
+    statusLabel = `Incident active (${openIncidents.length} open)`;
+    statusTone = "warning";
+  }
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface">
@@ -62,22 +91,63 @@ export default function Header() {
             role="status"
             className={cn(
               "inline-flex items-center gap-1.5 rounded-sm border bg-surface px-2.5 py-0.5 text-[12px] leading-[16px] font-semibold whitespace-nowrap",
-              serverUnreachable
+              statusTone === "danger"
                 ? "border-danger/40 text-danger"
-                : "border-success/40 text-success",
+                : statusTone === "warning"
+                  ? "border-warning/40 text-warning"
+                  : "border-success/40 text-success",
             )}
           >
             <span
               className={cn(
                 "inline-block h-2 w-2 shrink-0 rounded-full",
-                serverUnreachable ? "bg-danger" : "bg-success",
+                statusTone === "danger"
+                  ? "bg-danger"
+                  : statusTone === "warning"
+                    ? "bg-warning"
+                    : "bg-success",
               )}
               aria-hidden="true"
             />
-            <span>
-              {serverUnreachable ? "Server unreachable" : "All systems operational"}
-            </span>
+            <span>{statusLabel}</span>
           </span>
+
+          <span
+            data-testid="realtime-status"
+            title="Socket.IO push connection (zero HTTP polling)"
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-sm border bg-surface px-2 py-0.5 text-[11px] leading-[16px] font-semibold whitespace-nowrap",
+              realtimeConnected
+                ? "border-primary/40 text-primary"
+                : "border-line text-muted-ink",
+            )}
+          >
+            <span
+              className={cn(
+                "inline-block h-1.5 w-1.5 shrink-0 rounded-full",
+                realtimeConnected ? "bg-primary" : "bg-muted-ink",
+              )}
+              aria-hidden="true"
+            />
+            <span>{realtimeConnected ? "Live (Socket.IO)" : "Connecting"}</span>
+          </span>
+
+          {rateLimitTokens !== null ? (
+            <span
+              data-testid="rate-limit-pill"
+              title="Per-browser Token Bucket (max 10, +1 token every 10s)"
+              className={cn(
+                "inline-flex items-center rounded-sm border bg-surface px-2 py-0.5 text-[11px] leading-[16px] font-semibold whitespace-nowrap tabular-nums",
+                rateLimitTokens === 0
+                  ? "border-danger/40 text-danger"
+                  : rateLimitTokens <= 3
+                    ? "border-warning/40 text-warning"
+                    : "border-line text-muted-ink",
+              )}
+            >
+              Tokens {rateLimitTokens}/{rateLimitMax}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

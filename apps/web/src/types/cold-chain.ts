@@ -282,8 +282,13 @@ export interface ServiceHealth {
 
 /** Metrics snapshot for one BullMQ queue (FR-UI-04). */
 export interface QueueMetrics {
-  /** Queue name (`alert-processing`, `rescue-planning`, `outbox-relay`, `dead-letter`). */
-  name: "alert-processing" | "rescue-planning" | "outbox-relay" | "dead-letter";
+  /** Queue name (`alert-processing`, `rescue-planning`, `booking-processing`, `outbox-relay`, `dead-letter`). */
+  name:
+    | "alert-processing"
+    | "rescue-planning"
+    | "booking-processing"
+    | "outbox-relay"
+    | "dead-letter";
   /** Jobs waiting to be picked up. */
   waiting: number;
   /** Jobs currently being processed. */

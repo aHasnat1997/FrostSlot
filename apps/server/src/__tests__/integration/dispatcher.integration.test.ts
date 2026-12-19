@@ -231,7 +231,7 @@ describe("Dispatcher decisions & audit trail (FR-DSP-01..05, FR-AUD-01)", () => 
       `SELECT
          (SELECT status FROM incident WHERE id = $1::bigint) AS inc_status,
          (SELECT status FROM rescue_plan WHERE id = $2::bigint) AS plan_status,
-         (SELECT COUNT(*)::text FROM audit_event WHERE incident_id = $1::bigint) AS audits,
+         (SELECT COUNT(*)::text FROM audit_event WHERE incident_id = $1::bigint AND action = 'RESCUE_APPROVED') AS audits,
          (SELECT SUM(reserved)::text FROM trip_compartment) AS total_reserved`,
       [incident.id, plans[0]!.id],
     );
@@ -264,15 +264,15 @@ describe("Dispatcher decisions & audit trail (FR-DSP-01..05, FR-AUD-01)", () => 
       `SELECT
          (SELECT SUM(reserved)::text FROM trip_compartment) AS total_reserved,
          (SELECT COUNT(*)::text FROM allocation WHERE status = 'MOVED') AS moved_allocs,
-         (SELECT action FROM audit_event WHERE incident_id = $1::bigint LIMIT 1) AS audit_action,
-         (SELECT seq FROM audit_event WHERE incident_id = $1::bigint LIMIT 1) AS audit_seq`,
+         (SELECT action FROM audit_event WHERE incident_id = $1::bigint AND action = 'RESCUE_APPROVED' LIMIT 1) AS audit_action,
+         (SELECT seq FROM audit_event WHERE incident_id = $1::bigint AND action = 'RESCUE_APPROVED' LIMIT 1) AS audit_seq`,
       [incident.id],
     );
     expect(afterOk.rows[0]).toEqual({
       total_reserved: beforeTotal.rows[0]!.total,
       moved_allocs: "1",
       audit_action: "RESCUE_APPROVED",
-      audit_seq: 1,
+      audit_seq: 3,
     });
   });
 
@@ -295,7 +295,7 @@ describe("Dispatcher decisions & audit trail (FR-DSP-01..05, FR-AUD-01)", () => 
     const check = await pool.query<{ status: string; version: number; audit_action: string }>(
       `SELECT i.status, i.version, ae.action AS audit_action
        FROM incident i
-       JOIN audit_event ae ON ae.incident_id = i.id
+       JOIN audit_event ae ON ae.incident_id = i.id AND ae.action = 'RESCUE_CONFLICT'
        WHERE i.id = $1::bigint`,
       [incident.id],
     );
@@ -453,7 +453,9 @@ describe("Dispatcher decisions & audit trail (FR-DSP-01..05, FR-AUD-01)", () => 
       [incA.id],
     );
     expect(auditARow.rows).toEqual([
-      { action: "RESCUE_STALE", outcome: "REJECTED", seq: 1 },
+      { action: "INCIDENT_OPENED", outcome: "OPENED", seq: 1 },
+      { action: "PLANS_GENERATED", outcome: "READY", seq: 2 },
+      { action: "RESCUE_STALE", outcome: "REJECTED", seq: 3 },
     ]);
 
     // Replan job ran and marked Incident A NO_CAPACITY (0 free slots left).
@@ -559,9 +561,11 @@ describe("Dispatcher decisions & audit trail (FR-DSP-01..05, FR-AUD-01)", () => 
       [incident.id],
     );
     expect(auditActions.rows).toEqual([
-      { action: "RESCUE_APPROVED", seq: 1 },
-      { action: "PICKUP_COMPLETED", seq: 2 },
-      { action: "OVERRIDE_BLOCKED", seq: 3 },
+      { action: "INCIDENT_OPENED", seq: 1 },
+      { action: "PLANS_GENERATED", seq: 2 },
+      { action: "RESCUE_APPROVED", seq: 3 },
+      { action: "PICKUP_COMPLETED", seq: 4 },
+      { action: "OVERRIDE_BLOCKED", seq: 5 },
     ]);
   });
 
@@ -839,11 +843,13 @@ describe("Dispatcher decisions & audit trail (FR-DSP-01..05, FR-AUD-01)", () => 
       [incident.id],
     );
     expect(seqs.rows).toEqual([
-      { seq: 1, action: "RESCUE_CONFLICT" },
-      { seq: 2, action: "RESCUE_APPROVED" },
-      { seq: 3, action: "RESCUE_OVERRIDDEN" },
-      { seq: 4, action: "PICKUP_COMPLETED" },
-      { seq: 5, action: "OVERRIDE_BLOCKED" },
+      { seq: 1, action: "INCIDENT_OPENED" },
+      { seq: 2, action: "PLANS_GENERATED" },
+      { seq: 3, action: "RESCUE_CONFLICT" },
+      { seq: 4, action: "RESCUE_APPROVED" },
+      { seq: 5, action: "RESCUE_OVERRIDDEN" },
+      { seq: 6, action: "PICKUP_COMPLETED" },
+      { seq: 7, action: "OVERRIDE_BLOCKED" },
     ]);
   });
 
@@ -864,5 +870,27 @@ describe("Dispatcher decisions & audit trail (FR-DSP-01..05, FR-AUD-01)", () => 
     await expect(
       pool.query(`DELETE FROM audit_event WHERE incident_id = $1::bigint`, [incident.id]),
     ).rejects.toThrow(/append-only/);
+  });
+
+  it("TC-DSP-02 malformed ID returns 400 INVALID_ID instead of 500 (D2)", async () => {
+    const getBad = await fetch(`${baseUrl}/api/incidents/not-a-number`);
+    expect(getBad.status).toBe(400);
+    expect(((await getBad.json()) as { code: string }).code).toBe("INVALID_ID");
+
+    const postBad = await fetch(`${baseUrl}/api/incidents/abc/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ planId: "1", expectedVersion: 1, actor: "mgr" }),
+    });
+    expect(postBad.status).toBe(400);
+    expect(((await postBad.json()) as { code: string }).code).toBe("INVALID_ID");
+
+    const badPlan = await fetch(`${baseUrl}/api/incidents/1/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ planId: "bad-id", expectedVersion: 1, actor: "mgr" }),
+    });
+    expect(badPlan.status).toBe(400);
+    expect(((await badPlan.json()) as { code: string }).code).toBe("INVALID_ID");
   });
 });

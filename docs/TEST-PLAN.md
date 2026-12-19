@@ -69,6 +69,9 @@ Each suite's commits show the reviewer that tests came first.
 | TC-TRF-03 | Capacity freed | Cache invalidated, booking succeeds |
 | TC-TRF-04 | Redis stopped | Booking still works |
 | TC-TRF-05 | Poisoned high availability cache | PostgreSQL locks prevent oversell |
+| TC-TB-01 | Per-browser Token Bucket (10 max, 1 cost, +1/10s) | 10 allowed, #11 returns 429 + `Retry-After`, refills +1/10s capped at 10, isolates clients, fails open |
+| TC-ASYNC-01 | `POST /api/bookings/async` burst (8 reqs on 4 slots) | 202 queued; BullMQ worker commits 4 atomically, zero oversell |
+| TC-RT-01 | Socket.IO live console updates | Initial snapshot + live pushed update after booking with zero polling |
 | TC-ALT-01 | Valid alert | 202, alert and outbox rows exist |
 | TC-ALT-02 | Same `eventId` twice | One incident |
 | TC-ALT-03 | Two different alerts, same truck and zone | One open incident |
@@ -109,6 +112,7 @@ Run each 10 times in a row. After every one, assert the invariant: for every com
 | TC-CON-11 | 20 managers approve across all plans at once | Exactly 1 x 200, 19 x 409, one approved plan |
 | TC-CON-12 | 50 different `eventId` alerts for same compartment at once | Exactly one open incident, plans generated once |
 | TC-CON-13 | 20 concurrent override attempts on same incident | Exactly one wins, invariants hold |
+| TC-CON-14 | 100 concurrent managers approving across plans at once | 1 x 200, 99 x 409, zero 5xx, p95 < 2 s, contiguous audit |
 
 ## Browser E2E suites
 
@@ -139,10 +143,10 @@ Use distinct partner IDs, or raise the rate limit in the test environment, so th
 | FR-INV-01, 02 | BKG-01, BKG-06, CON-01, CON-08 |
 | FR-BKG-01 to 04 | ALC-01 to 04, ALC-PROP-01, BKG-01 to 05, BKG-07, CON-02, CON-07, CON-08 |
 | FR-IDM-01 to 04 | IDM-01 to 07, ALT-02, CON-03, CON-04, CON-12 |
-| FR-TRF-01 to 03 | TRF-01 to 05, IDM-03 |
+| FR-TRF-01 to 03 | TRF-01 to 05, TB-01, IDM-03 |
 | FR-ALT-01 to 05 | ALT-01 to 09, CON-12 |
 | FR-PLN-01 to 05 | PLN-01 to 07, PLN-ADV-01, PLN-PROP-01, PLN-INT-01 to 03 |
-| FR-DSP-01 to 05 | DSP-01 to 06, CON-05, CON-06, CON-11, CON-13 |
+| FR-DSP-01 to 05 | DSP-01 to 06, CON-05, CON-06, CON-11, CON-13, CON-14 |
 | FR-SHP-01 | DSP-07 |
 | FR-AUD-01 | DSP-01, AUD-01, AUD-02 |
 | FR-UI-01, 02 | E2E-01 to 12, E2E-A11Y-01 |

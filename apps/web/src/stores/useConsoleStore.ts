@@ -7,6 +7,7 @@
 import { create } from "zustand";
 
 import {
+  type ConsoleSnapshotPayload,
   fetchConsoleSnapshot,
   postAlertApi,
   postApprovePlanApi,
@@ -16,7 +17,9 @@ import {
   postReplanApi,
   postResetDemoApi,
   postRetryJobApi,
+  setRateLimitListener,
 } from "@/lib/api-client";
+import { connectRealtimeClient, disconnectRealtimeClient } from "@/lib/realtime-client";
 import { computeBookingPreview, generateRescuePlans } from "@/lib/fleet-metrics";
 import { addMinutesIso, createInitialMockState } from "@/mocks/seed-data";
 import type {
@@ -56,11 +59,20 @@ export interface ConsoleStoreState {
   decisionOutcome: DecisionOutcome | null;
   partialConfirmOpen: boolean;
   serverUnreachable: boolean;
+  simulatedOutage: boolean;
+  realtimeConnected: boolean;
+  rateLimitTokens: number | null;
+  rateLimitMax: number;
+  lastDemoSummary: string | null;
+  resetNotice: string | null;
   isLoading: boolean;
   partnerRequestCount: Record<string, number>;
 
   openBookingDrawer: () => void;
   closeBookingDrawer: () => void;
+  applySnapshot: (snap: ConsoleSnapshotPayload) => void;
+  connectRealtime: () => void;
+  disconnectRealtime: () => void;
   refreshSnapshot: () => Promise<void>;
   submitBooking: (request: BookingRequest) => BookingOutcome | Promise<BookingOutcome>;
   selectPlan: (planId: string) => void;
@@ -115,6 +127,12 @@ function createBaseState(startupDate = new Date()) {
     decisionOutcome: null as DecisionOutcome | null,
     partialConfirmOpen: false,
     serverUnreachable: false,
+    simulatedOutage: false,
+    realtimeConnected: false,
+    rateLimitTokens: 10,
+    rateLimitMax: 10,
+    lastDemoSummary: null,
+    resetNotice: null,
     isLoading: false,
     partnerRequestCount: {} as Record<string, number>,
   };
@@ -195,39 +213,79 @@ const isMockTestMode = (): boolean => import.meta.env.MODE === "test";
 export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
   ...createBaseState(),
 
-  openBookingDrawer: () => set({ bookingDrawerOpen: true, bookingOutcome: null }),
+  openBookingDrawer: () => set({ bookingDrawerOpen: true, bookingOutcome: null, resetNotice: null }),
   closeBookingDrawer: () => set({ bookingDrawerOpen: false }),
+
+  applySnapshot: (snap) => {
+    if (get().simulatedOutage) {
+      set({ serverUnreachable: true });
+      return;
+    }
+    const prev = get();
+    const activeExists =
+      prev.activeIncidentId && snap.incidents.some((i) => i.id === prev.activeIncidentId);
+    const nextActiveId = activeExists
+      ? prev.activeIncidentId
+      : (snap.incidents.find((i) => i.status !== "COMPLETED")?.id ?? snap.incidents[0]?.id ?? null);
+    const nextActiveInc = snap.incidents.find((i) => i.id === nextActiveId) ?? null;
+    const planStillValid =
+      prev.selectedPlanId && nextActiveInc?.plans.some((p) => p.id === prev.selectedPlanId);
+    const nextPlanId =
+      nextActiveInc?.approvedPlanId && nextActiveInc.status !== "AWAITING_APPROVAL"
+        ? nextActiveInc.approvedPlanId
+        : planStillValid
+          ? prev.selectedPlanId
+          : (nextActiveInc?.plans[0]?.id ?? null);
+
+    set({
+      startupTime: snap.serverTime,
+      trucks: snap.trucks,
+      shipments: snap.shipments,
+      incidents: snap.incidents,
+      activeIncidentId: nextActiveId,
+      selectedPlanId: nextPlanId,
+      auditEvents: snap.auditEvents,
+      services: snap.services,
+      queues: snap.queues,
+      failedJobs: snap.failedJobs,
+      serverUnreachable: false,
+    });
+  },
+
+  connectRealtime: () => {
+    if (isMockTestMode() || get().simulatedOutage) return;
+    setRateLimitListener((info) => {
+      set({ rateLimitTokens: info.remaining, rateLimitMax: info.limit });
+    });
+    connectRealtimeClient({
+      onConnect: () => {
+        if (!get().simulatedOutage) {
+          set({ realtimeConnected: true, serverUnreachable: false });
+        }
+      },
+      onDisconnect: () => {
+        set({ realtimeConnected: false });
+      },
+      onSnapshot: (snap) => {
+        get().applySnapshot(snap);
+      },
+    });
+  },
+
+  disconnectRealtime: () => {
+    disconnectRealtimeClient();
+    set({ realtimeConnected: false });
+  },
 
   refreshSnapshot: async () => {
     if (isMockTestMode()) return;
+    if (get().simulatedOutage) {
+      set({ serverUnreachable: true });
+      return;
+    }
     try {
       const snap = await fetchConsoleSnapshot();
-      const prev = get();
-      const activeExists =
-        prev.activeIncidentId && snap.incidents.some((i) => i.id === prev.activeIncidentId);
-      const nextActiveId = activeExists
-        ? prev.activeIncidentId
-        : (snap.incidents.find((i) => i.status !== "COMPLETED")?.id ?? snap.incidents[0]?.id ?? null);
-      const nextActiveInc = snap.incidents.find((i) => i.id === nextActiveId) ?? null;
-      const planStillValid =
-        prev.selectedPlanId && nextActiveInc?.plans.some((p) => p.id === prev.selectedPlanId);
-      const nextPlanId = planStillValid
-        ? prev.selectedPlanId
-        : (nextActiveInc?.plans[0]?.id ?? null);
-
-      set({
-        startupTime: snap.serverTime,
-        trucks: snap.trucks,
-        shipments: snap.shipments,
-        incidents: snap.incidents,
-        activeIncidentId: nextActiveId,
-        selectedPlanId: nextPlanId,
-        auditEvents: snap.auditEvents,
-        services: snap.services,
-        queues: snap.queues,
-        failedJobs: snap.failedJobs,
-        serverUnreachable: false,
-      });
+      get().applySnapshot(snap);
     } catch {
       set({ serverUnreachable: true });
     }
@@ -236,9 +294,18 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
   submitBooking: (request) => {
     if (!isMockTestMode()) {
       return (async () => {
+        if (get().simulatedOutage) {
+          const outcome: BookingOutcome = {
+            kind: "REJECTED",
+            httpStatus: 503,
+            message: "503 SERVER_UNREACHABLE — Simulated outage active. Click Restore API to resume.",
+          };
+          set({ bookingOutcome: outcome, serverUnreachable: true });
+          return outcome;
+        }
         try {
           const outcome = await postBookingApi(request);
-          set({ bookingOutcome: outcome });
+          set({ bookingOutcome: outcome, resetNotice: null });
           await get().refreshSnapshot();
           return outcome;
         } catch {
@@ -336,13 +403,13 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       kind: "BOOKED",
       httpStatus: 201,
       shipmentId,
-      message: `201 BOOKED — Shipment ${shipmentId} (${request.pallets} ${request.zone} pallets) allocated across ${preview.plannedAllocations.map((a) => `${a.truckId} (+${a.allocatedPallets})`).join(", ")}.`,
+      message: `201 BOOKED — Shipment ${shipmentId} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"}) allocated across ${preview.plannedAllocations.map((a) => `${a.truckId} (+${a.allocatedPallets})`).join(", ")}.`,
     };
 
     const audit = makeAudit(
       "BOOKING_CREATED",
       request.partnerId,
-      `Booked ${request.pallets} ${request.zone} pallets (${shipmentId}) on ${request.originHub} → ${request.destinationHub}.`,
+      `Booked ${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"} (${shipmentId}) on ${request.originHub} → ${request.destinationHub}.`,
     );
 
     set({
@@ -383,7 +450,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           planId: plan.id,
           expectedVersion: incident.version,
         });
-        set({ decisionOutcome: outcome });
+        set({
+          decisionOutcome: outcome,
+          bookingOutcome: null,
+          lastDemoSummary: null,
+          resetNotice: null,
+        });
         await get().refreshSnapshot();
       })();
       return;
@@ -406,7 +478,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           expectedVersion: incident.version,
           confirmPartial: true,
         });
-        set({ decisionOutcome: outcome });
+        set({
+          decisionOutcome: outcome,
+          bookingOutcome: null,
+          lastDemoSummary: null,
+          resetNotice: null,
+        });
         await get().refreshSnapshot();
       })();
       return;
@@ -432,7 +509,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           planId: alternate.id,
           expectedVersion: incident.version,
         });
-        set({ decisionOutcome: outcome });
+        set({
+          decisionOutcome: outcome,
+          bookingOutcome: null,
+          lastDemoSummary: null,
+          resetNotice: null,
+        });
         await get().refreshSnapshot();
       })();
       return;
@@ -492,7 +574,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           incidentId: incident.id,
           expectedVersion: incident.version,
         });
-        set({ decisionOutcome: outcome });
+        set({
+          decisionOutcome: outcome,
+          bookingOutcome: null,
+          lastDemoSummary: null,
+          resetNotice: null,
+        });
         await get().refreshSnapshot();
       })();
       return;
@@ -578,7 +665,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           zone,
           holdMinutes,
         });
-        set({ decisionOutcome: null });
+        set({
+          decisionOutcome: null,
+          bookingOutcome: null,
+          lastDemoSummary: null,
+          resetNotice: null,
+        });
         await get().refreshSnapshot();
       })();
       return;
@@ -663,24 +755,30 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
         const batchTs = Date.now();
         const outcomes = await Promise.all(
           Array.from({ length: 15 }, (_, idx) =>
-            postBookingApi({
-              partnerId: partners[idx % partners.length]!,
-              idempotencyKey: `surge-${batchTs}-${idx}`,
-              originHub: "Dhaka",
-              destinationHub: "Chattogram",
-              zone: "CHILLED",
-              pallets: 1,
-              spoilageDeadline: deadline,
-            }),
+            postBookingApi(
+              {
+                partnerId: partners[idx % partners.length]!,
+                idempotencyKey: `surge-${batchTs}-${idx}`,
+                originHub: "Dhaka",
+                destinationHub: "Chattogram",
+                zone: "CHILLED",
+                pallets: 1,
+                spoilageDeadline: deadline,
+              },
+              { clientIdOverride: `demo-surge-${batchTs}-${idx}` },
+            ),
           ),
         );
         const succeeded = outcomes.filter((o) => o.kind === "BOOKED").length;
         const rejected = outcomes.filter((o) => o.httpStatus === 409).length;
+        const msg = `Flash Surge: ${succeeded} bookings succeeded (201), ${rejected} rejected (409 INSUFFICIENT_CAPACITY).`;
         set({
+          lastDemoSummary: msg,
+          resetNotice: null,
           bookingOutcome: {
             kind: succeeded > 0 ? "BOOKED" : "REJECTED",
             httpStatus: succeeded > 0 ? 201 : 409,
-            message: `Flash Surge: ${succeeded} bookings succeeded (201), ${rejected} rejected (409 INSUFFICIENT_CAPACITY).`,
+            message: msg,
           },
         });
         await get().refreshSnapshot();
@@ -730,18 +828,21 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
         const deadline = addMinutesIso(new Date(), 720);
         let lastOutcome: BookingOutcome | null = null;
         for (let i = 0; i < 5; i += 1) {
-          lastOutcome = await postBookingApi({
-            partnerId: "PARTNER-A",
-            idempotencyKey: key,
-            originHub: "Dhaka",
-            destinationHub: "Khulna",
-            zone: "CHILLED",
-            pallets: 2,
-            spoilageDeadline: deadline,
-          });
+          lastOutcome = await postBookingApi(
+            {
+              partnerId: "PARTNER-A",
+              idempotencyKey: key,
+              originHub: "Dhaka",
+              destinationHub: "Khulna",
+              zone: "CHILLED",
+              pallets: 2,
+              spoilageDeadline: deadline,
+            },
+            { clientIdOverride: `demo-retry-${key}` },
+          );
         }
         if (lastOutcome) {
-          set({ bookingOutcome: lastOutcome });
+          set({ bookingOutcome: lastOutcome, lastDemoSummary: lastOutcome.message, resetNotice: null });
         }
         await get().refreshSnapshot();
       })();
@@ -771,7 +872,19 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
     if (!isMockTestMode()) {
       void (async () => {
         const inc = get().incidents.find((i) => i.id === get().activeIncidentId);
-        if (!inc || inc.plans.length < 2) return;
+        if (!inc || inc.status !== "AWAITING_APPROVAL" || inc.plans.length < 2) {
+          const msg =
+            "Break TRK-03 Chilled first to create an incident with 2 rescue plans, then click Competing Approval.";
+          set({
+            decisionOutcome: {
+              kind: "CONFLICT",
+              label: "Action needed",
+              message: msg,
+            },
+            lastDemoSummary: msg,
+          });
+          return;
+        }
         const [r1, r2] = await Promise.all([
           postApprovePlanApi({
             incidentId: inc.id,
@@ -787,7 +900,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           }),
         ]);
         const conflict = [r1, r2].find((r) => r.kind === "CONFLICT") ?? r1;
-        set({ decisionOutcome: conflict });
+        set({
+          decisionOutcome: conflict,
+          bookingOutcome: null,
+          resetNotice: null,
+          lastDemoSummary: "Competing Approval: exactly 1 dispatcher won, 1 received clean 409 conflict.",
+        });
         await get().refreshSnapshot();
       })();
       return;
@@ -842,7 +960,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           zone: "FROZEN",
           holdMinutes: 30,
         });
-        set({ decisionOutcome: null });
+        set({
+          decisionOutcome: null,
+          bookingOutcome: null,
+          lastDemoSummary: null,
+          resetNotice: null,
+        });
         await get().refreshSnapshot();
       })();
       return;
@@ -871,8 +994,28 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
     });
   },
 
-  toggleServerUnreachable: () =>
-    set((state) => ({ serverUnreachable: !state.serverUnreachable })),
+  toggleServerUnreachable: () => {
+    const next = !get().simulatedOutage;
+    if (next) {
+      disconnectRealtimeClient();
+      set({
+        simulatedOutage: true,
+        serverUnreachable: true,
+        realtimeConnected: false,
+        resetNotice: null,
+        lastDemoSummary: "Simulated outage active — Socket.IO disconnected until Restore API is clicked.",
+      });
+    } else {
+      set({
+        simulatedOutage: false,
+        serverUnreachable: false,
+        resetNotice: null,
+        lastDemoSummary: "API connection restored — Socket.IO reconnected.",
+      });
+      get().connectRealtime();
+      void get().refreshSnapshot();
+    }
+  },
 
   retryFailedJob: (jobId) => {
     if (!isMockTestMode()) {
@@ -900,12 +1043,17 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
     if (!isMockTestMode()) {
       void (async () => {
         await postResetDemoApi();
+        const resetMsg = "Demo reset — 6-truck seed fleet restored (48/86 reserved, 38 healthy free).";
         set({
           activeIncidentId: null,
           selectedPlanId: null,
           bookingOutcome: null,
+          resetNotice: resetMsg,
           decisionOutcome: null,
           partialConfirmOpen: false,
+          simulatedOutage: false,
+          serverUnreachable: false,
+          lastDemoSummary: null,
         });
         await get().refreshSnapshot();
       })();

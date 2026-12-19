@@ -525,7 +525,7 @@ describe("Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03
         `SELECT seq FROM audit_event WHERE incident_id = $1::bigint ORDER BY seq`,
         [incident.id],
       );
-      expect(audits.rows.map((r) => r.seq)).toEqual([1, 2]);
+      expect(audits.rows.map((r) => r.seq)).toEqual([1, 2, 3, 4]);
       await assertInvariants(pool);
     }
   });
@@ -717,7 +717,7 @@ describe("Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03
         [incident.id],
       );
       expect(audits.rows.map((r) => r.seq)).toEqual(
-        Array.from({ length: 20 }, (_, i) => i + 1),
+        Array.from({ length: 22 }, (_, i) => i + 1),
       );
       expect(audits.rows.filter((r) => r.action === "RESCUE_APPROVED")).toHaveLength(1);
       expect(audits.rows.filter((r) => r.action === "RESCUE_CONFLICT")).toHaveLength(19);
@@ -761,12 +761,46 @@ describe("Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03
         [incident.id],
       );
       expect(audits.rows.map((r) => r.seq)).toEqual(
-        Array.from({ length: 21 }, (_, i) => i + 1),
+        Array.from({ length: 23 }, (_, i) => i + 1),
       );
       expect(audits.rows.filter((r) => r.action === "RESCUE_OVERRIDDEN")).toHaveLength(1);
 
       await assertInvariants(pool);
     }
+  });
+
+  it("TC-CON-14 [FR-DSP-03, NFR-PERF-01]: 100 concurrent managers approving at once -> 1x200, 99x409, zero 5xx, p95 < 2s (D1)", async () => {
+    const { incident, planIds } = await setupConcurrencyIncident({ truckSuffix: "C14" });
+    const summary = await httpBurst(baseUrl, 100, (idx) => ({
+      method: "POST",
+      path: `/api/incidents/${incident.id}/approve`,
+      body: {
+        planId: planIds[idx % planIds.length]!,
+        expectedVersion: incident.version,
+        actor: `mgr-100-${idx}`,
+      },
+    }));
+
+    const statuses = summary.results.map((r) => r.status);
+    expect(statuses.filter((s) => s === null || s === undefined || s >= 500)).toHaveLength(0);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 409)).toHaveLength(99);
+    expect(summary.p95Ms).toBeLessThan(2_000);
+
+    const audits = await pool.query<{ seq: number; action: string }>(
+      `SELECT seq, action FROM audit_event WHERE incident_id = $1::bigint ORDER BY seq`,
+      [incident.id],
+    );
+    expect(audits.rows.map((r) => r.seq)).toEqual(
+      Array.from({ length: 102 }, (_, i) => i + 1),
+    );
+    expect(audits.rows.filter((r) => r.action === "RESCUE_APPROVED")).toHaveLength(1);
+    expect(audits.rows.filter((r) => r.action === "RESCUE_CONFLICT")).toHaveLength(99);
+
+    console.log(
+      `[TC-CON-14] total=100 p50Ms=${summary.p50Ms.toFixed(2)}ms p95Ms=${summary.p95Ms.toFixed(2)}ms maxMs=${summary.maxMs.toFixed(2)}ms`,
+    );
+    await assertInvariants(pool);
   });
 
   it("TC-CON-07 [FR-BKG-02]: 200 concurrent bookings where naive ETA candidate order differs from id order -> zero deadlocks (10 runs)", async () => {

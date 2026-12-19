@@ -125,6 +125,31 @@ export async function processAlertJob(
     }
 
     if (created) {
+      const seqRes = await client.query<{ audit_seq: number }>(
+        `UPDATE incident
+         SET audit_seq = audit_seq + 1
+         WHERE id = $1::bigint
+         RETURNING audit_seq`,
+        [incidentId],
+      );
+      await client.query(
+        `INSERT INTO audit_event (
+           occurred_at, incident_id, seq, actor, action, outcome, details
+         )
+         VALUES ($1, $2::bigint, $3, 'iot-sensor', 'INCIDENT_OPENED', 'OPENED', $4::jsonb)`,
+        [
+          now,
+          incidentId,
+          seqRes.rows[0]!.audit_seq,
+          JSON.stringify({
+            eventId: payload.eventId,
+            kind: payload.type,
+            zone: comp.zone,
+            spoilageDeadline: spoilageDeadline.toISOString(),
+          }),
+        ],
+      );
+
       await client.query(
         `INSERT INTO outbox (topic, payload, created_at)
          VALUES ('rescue-planning', $1::jsonb, $2)`,

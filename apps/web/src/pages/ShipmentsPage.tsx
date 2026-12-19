@@ -44,6 +44,7 @@ function getChipStyle(status: "ALL" | ShipmentStatus, active: boolean): string {
  */
 export function ShipmentsPage() {
   const refreshSnapshot = useConsoleStore((s) => s.refreshSnapshot);
+  const connectRealtime = useConsoleStore((s) => s.connectRealtime);
   const shipments = useConsoleStore((s) => s.shipments);
   const startupTime = useConsoleStore((s) => s.startupTime);
   const [filter, setFilter] = useState<"ALL" | ShipmentStatus>("ALL");
@@ -53,11 +54,8 @@ export function ShipmentsPage() {
   useEffect(() => {
     if (import.meta.env.MODE === "test") return;
     void refreshSnapshot();
-    const timer = window.setInterval(() => {
-      void refreshSnapshot();
-    }, 1_500);
-    return () => window.clearInterval(timer);
-  }, [refreshSnapshot]);
+    connectRealtime();
+  }, [refreshSnapshot, connectRealtime]);
 
   const filteredShipments = useMemo(() => {
     const q = query.trim().toLowerCase();

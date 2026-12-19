@@ -8,6 +8,8 @@ import * as z from "zod";
 
 import { ClockService } from "../common/clock.service";
 import { DatabaseService } from "../common/database.service";
+import { RedisService } from "../common/redis.service";
+import { assertPositiveBigIntId } from "../common/validation";
 
 const alertBodySchema = z.object({
   eventId: z.string().trim().min(1),
@@ -34,6 +36,7 @@ export class AlertsService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(ClockService) private readonly clock: ClockService,
+    @Inject(RedisService) private readonly redis: RedisService,
   ) {}
 
   async ingestAlert(rawBody: unknown): Promise<AlertIngestResponse> {
@@ -161,6 +164,10 @@ export class AlertsService {
 
       await client.query("COMMIT");
       inTx = false;
+      void this.redis.publishRealtimeEvent({
+        type: "alert:ingested",
+        payload: { eventId: data.eventId, truckId: truck.code, zone: data.zone ?? null },
+      });
       return { accepted: true, eventId: data.eventId, duplicate: false };
     } catch (err) {
       if (inTx) {
@@ -177,6 +184,7 @@ export class AlertsService {
   }
 
   async getIncident(id: string) {
+    const validId = assertPositiveBigIntId(id, "incidentId");
     const res = await this.db.pool.query(
       `SELECT
          i.id::text AS id,
@@ -196,7 +204,7 @@ export class AlertsService {
        JOIN trip t ON t.id = tc.trip_id
        JOIN truck tr ON tr.id = t.truck_id
        WHERE i.id = $1::bigint`,
-      [id],
+      [validId],
     );
     if (res.rows.length === 0) {
       throw new NotFoundException({
@@ -225,7 +233,7 @@ export class AlertsService {
        FROM rescue_plan rp
        WHERE rp.incident_id = $1::bigint
        ORDER BY rp.generation DESC, rp.rank ASC`,
-      [id],
+      [validId],
     );
 
     const movesRes = await this.db.pool.query(
@@ -242,7 +250,7 @@ export class AlertsService {
        JOIN truck tr ON tr.id = t.truck_id
        WHERE rp.incident_id = $1::bigint
        ORDER BY m.plan_id ASC, m.id ASC`,
-      [id],
+      [validId],
     );
 
     const movesByPlan = new Map<string, Array<Record<string, unknown>>>();
@@ -265,7 +273,7 @@ export class AlertsService {
        FROM audit_event
        WHERE incident_id = $1::bigint
        ORDER BY seq ASC`,
-      [id],
+      [validId],
     );
 
     return {

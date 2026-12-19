@@ -23,15 +23,13 @@ export function SystemHealthPage() {
   const retryFailedJob = useConsoleStore((s) => s.retryFailedJob);
 
   const refreshSnapshot = useConsoleStore((s) => s.refreshSnapshot);
+  const connectRealtime = useConsoleStore((s) => s.connectRealtime);
 
   useEffect(() => {
     if (import.meta.env.MODE === "test") return;
     void refreshSnapshot();
-    const timer = window.setInterval(() => {
-      void refreshSnapshot();
-    }, 1_500);
-    return () => window.clearInterval(timer);
-  }, [refreshSnapshot]);
+    connectRealtime();
+  }, [refreshSnapshot, connectRealtime]);
 
   const primaryServices = services.filter((s) => s.id !== "worker");
   const totalWaiting = queues.reduce((sum, q) => sum + q.waiting, 0);

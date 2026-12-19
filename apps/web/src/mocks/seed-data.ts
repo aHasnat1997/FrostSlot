@@ -19,11 +19,13 @@ export const REGIONAL_HUBS = ["Dhaka", "Chattogram", "Khulna", "Sylhet"] as cons
 /** Default booking deadline clock value in the demo (SRS Decision B). */
 export const DEFAULT_DEMO_DEADLINE_TIME = "23:00";
 
-/** Partner options for the booking drawer and demo triggers. */
+/** Partner options for the booking drawer and demo triggers (matching `docs/frostslot-seed.sql`). */
 export const DEMO_PARTNERS = [
-  "PARTNER-PHARMA-01",
-  "PARTNER-SEAFOOD-02",
-  "PARTNER-AGRO-03",
+  "PARTNER-A",
+  "PARTNER-B",
+  "PARTNER-C",
+  "PARTNER-D",
+  "PARTNER-E",
 ] as const;
 
 /**

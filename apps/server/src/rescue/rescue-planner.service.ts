@@ -205,11 +205,24 @@ export async function processRescuePlanningJob(
     );
 
     if (planOutput.status === "NO_CAPACITY") {
-      await client.query(
+      const seqRes = await client.query<{ audit_seq: number }>(
         `UPDATE incident
-         SET status = 'NO_CAPACITY', version = version + 1
-         WHERE id = $1::bigint`,
+         SET status = 'NO_CAPACITY', version = version + 1, audit_seq = audit_seq + 1
+         WHERE id = $1::bigint
+         RETURNING audit_seq`,
         [incident.id],
+      );
+      await client.query(
+        `INSERT INTO audit_event (
+           occurred_at, incident_id, seq, actor, action, outcome, details
+         )
+         VALUES ($1, $2::bigint, $3, 'rescue-planner', 'NO_CAPACITY', 'NO_CAPACITY', $4::jsonb)`,
+        [
+          now,
+          incident.id,
+          seqRes.rows[0]!.audit_seq,
+          JSON.stringify({ planCount: 0 }),
+        ],
       );
 
       await client.query(
@@ -283,11 +296,28 @@ export async function processRescuePlanningJob(
       }
     }
 
-    await client.query(
+    const seqRes = await client.query<{ audit_seq: number }>(
       `UPDATE incident
-       SET status = 'AWAITING_APPROVAL', version = version + 1
-       WHERE id = $1::bigint`,
+       SET status = 'AWAITING_APPROVAL', version = version + 1, audit_seq = audit_seq + 1
+       WHERE id = $1::bigint
+       RETURNING audit_seq`,
       [incident.id],
+    );
+    await client.query(
+      `INSERT INTO audit_event (
+         occurred_at, incident_id, seq, actor, action, outcome, details
+       )
+       VALUES ($1, $2::bigint, $3, 'rescue-planner', 'PLANS_GENERATED', 'READY', $4::jsonb)`,
+      [
+        now,
+        incident.id,
+        seqRes.rows[0]!.audit_seq,
+        JSON.stringify({
+          generation,
+          planCount: rankedPlans.length,
+          advisor: rankedPlans[0]?.advisor ?? "RULES",
+        }),
+      ],
     );
 
     await client.query("COMMIT");

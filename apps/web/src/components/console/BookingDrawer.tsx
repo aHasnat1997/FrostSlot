@@ -96,24 +96,29 @@ export function BookingDrawer({
   const watched = watch();
   const sameHub = watched.originHub === watched.destinationHub;
 
-  const preview = useMemo(() => {
+  const { preview, extendedDeadlineIso } = useMemo(() => {
     let spoilageDeadline = buildTodayClockIso(
       referenceDate,
       watched.deadlineTime || DEFAULT_DEMO_DEADLINE_TIME,
     );
+    let extendedIso: string | null = null;
     if (
       watched.deadlineTime === DEFAULT_DEMO_DEADLINE_TIME &&
       new Date(spoilageDeadline).getTime() < referenceDate.getTime() + 11 * 3_600_000
     ) {
       spoilageDeadline = new Date(referenceDate.getTime() + 12 * 3_600_000).toISOString();
+      extendedIso = spoilageDeadline;
     }
-    return computeBookingPreview(trucks, {
-      originHub: watched.originHub,
-      destinationHub: watched.destinationHub,
-      zone: watched.zone,
-      pallets: Number(watched.pallets) || 0,
-      spoilageDeadline,
-    });
+    return {
+      preview: computeBookingPreview(trucks, {
+        originHub: watched.originHub,
+        destinationHub: watched.destinationHub,
+        zone: watched.zone,
+        pallets: Number(watched.pallets) || 0,
+        spoilageDeadline,
+      }),
+      extendedDeadlineIso: extendedIso,
+    };
   }, [trucks, watched, referenceDate]);
 
   const onValidSubmit = (values: BookingFormValues) => {
@@ -269,6 +274,12 @@ export function BookingDrawer({
               {...register("deadlineTime")}
               className="rounded-sm border border-line bg-surface px-3 py-2 text-[14px] font-semibold text-ink tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
             />
+            {extendedDeadlineIso ? (
+              <p className="text-[11px] text-muted-ink">
+                Auto-extended to next-day {formatClockTime(extendedDeadlineIso)} so evening demo
+                trucks remain bookable.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -281,9 +292,15 @@ export function BookingDrawer({
             <input
               id="booking-partner"
               type="text"
+              list="partner-options"
               {...register("partnerId")}
               className="rounded-sm border border-line bg-surface px-3 py-2 text-[13px] font-semibold text-ink focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
             />
+            <datalist id="partner-options">
+              {DEMO_PARTNERS.map((partner) => (
+                <option key={partner} value={partner} />
+              ))}
+            </datalist>
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
@@ -368,6 +385,17 @@ export function BookingDrawer({
             title={`${outcome.httpStatus} · ${outcome.kind.replaceAll("_", " ")}`}
             message={outcome.message}
             testId="booking-result"
+            action={
+              outcome.kind === "BOOKED" ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-sm border border-line bg-surface px-2.5 py-1 text-[12px] font-semibold text-ink hover:bg-background"
+                >
+                  Close
+                </button>
+              ) : undefined
+            }
           />
         ) : null}
       </form>

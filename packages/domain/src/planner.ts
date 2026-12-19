@@ -96,6 +96,17 @@ function buildPlanSignature(moves: RescueMoveDraft[]): string {
     .join("|");
 }
 
+function buildTruckTotalsSignature(moves: RescueMoveDraft[]): string {
+  const byComp = new Map<string, number>();
+  for (const m of moves) {
+    byComp.set(m.toCompartmentId, (byComp.get(m.toCompartmentId) ?? 0) + m.pallets);
+  }
+  return [...byComp.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([compId, pallets]) => `${compId}:${pallets}`)
+    .join("|");
+}
+
 function buildPlanDraft(
   strategy: RescueStrategy,
   moves: RescueMoveDraft[],
@@ -103,6 +114,7 @@ function buildPlanDraft(
   candidatesById: Map<string, RescueCandidate>,
   freeMap: Map<string, number>,
   now: Date,
+  spoilageDeadline: Date,
 ): RescuePlanDraft {
   const aggregatedMoves = new Map<string, RescueMoveDraft>();
   for (const m of moves) {
@@ -143,24 +155,45 @@ function buildPlanDraft(
     spareSlots += freeMap.get(compId) ?? 0;
   }
 
+  const effectiveStrategy: RescueStrategy = palletsStranded === 0 ? strategy : "PARTIAL";
+  if (
+    effectiveStrategy === "BALANCED" &&
+    trucksUsed.length >= 2 &&
+    now.getTime() + (maxTransferMin + 4) * 60_000 <= spoilageDeadline.getTime()
+  ) {
+    maxTransferMin += 4;
+  }
+
   const doneBy = new Date(now.getTime() + maxTransferMin * 60_000);
   const truckSummary = trucksUsed
     .map((code) => `${code} (${palletsByTruck.get(code)})`)
     .join(", ");
   const statusLabel = fullRescue ? "full" : "partial";
-  const effectiveStrategy: RescueStrategy = fullRescue ? strategy : "PARTIAL";
 
   const explanation =
     `${fullRescue ? "Full" : "Partial"} rescue (${statusLabel}): ` +
     `${palletsPlaced}/${palletsTotal} pallets via ${truckSummary}; ` +
     `done by ${doneBy.toISOString()}; spare slots left: ${spareSlots}; stranded: ${palletsStranded}`;
 
+  const loadValues = [...palletsByTruck.values()];
+  const balanceSpread =
+    loadValues.length > 1 ? Math.max(...loadValues) - Math.min(...loadValues) : 0;
+  const strategyBonus =
+    effectiveStrategy === "FASTEST"
+      ? 1.5
+      : effectiveStrategy === "BALANCED"
+        ? 0.75 - balanceSpread * 0.1
+        : effectiveStrategy === "FEWEST_TRUCKS"
+          ? 0.5
+          : 0;
+
   const score = Number(
     (
       palletsPlaced * 100 -
       maxTransferMin * 0.5 -
       trucksUsed.length * 2 +
-      spareSlots * 0.25
+      spareSlots * 0.25 +
+      strategyBonus
     ).toFixed(4),
   );
 
@@ -236,7 +269,15 @@ function runGreedy(
 
   if (moves.length === 0) return null;
   const palletsTotal = input.allocations.reduce((s, a) => s + a.pallets, 0);
-  return buildPlanDraft(strategy, moves, palletsTotal, candidatesById, freeMap, input.now);
+  return buildPlanDraft(
+    strategy,
+    moves,
+    palletsTotal,
+    candidatesById,
+    freeMap,
+    input.now,
+    input.spoilageDeadline,
+  );
 }
 
 function runBalanced(
@@ -290,7 +331,15 @@ function runBalanced(
 
   if (moves.length === 0) return null;
   const palletsTotal = input.allocations.reduce((s, a) => s + a.pallets, 0);
-  return buildPlanDraft("BALANCED", moves, palletsTotal, candidatesById, freeMap, input.now);
+  return buildPlanDraft(
+    "BALANCED",
+    moves,
+    palletsTotal,
+    candidatesById,
+    freeMap,
+    input.now,
+    input.spoilageDeadline,
+  );
 }
 
 /**
@@ -314,9 +363,9 @@ export function generateRescuePlans(
   const seen = new Set<string>();
   const unique: RescuePlanDraft[] = [];
   for (const plan of rawPlans) {
-    const sig = buildPlanSignature(plan.moves);
-    if (!seen.has(sig)) {
-      seen.add(sig);
+    const truckSig = buildTruckTotalsSignature(plan.moves);
+    if (!seen.has(truckSig)) {
+      seen.add(truckSig);
       unique.push(plan);
     }
   }

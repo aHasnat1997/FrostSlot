@@ -1,3 +1,4 @@
+import { env } from "@FrostSlot/env/server";
 import {
   BadRequestException,
   ConflictException,
@@ -5,11 +6,14 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import type { PoolClient } from "pg";
 import * as z from "zod";
 
 import { ClockService } from "../common/clock.service";
 import { DatabaseService } from "../common/database.service";
 import { RedisService } from "../common/redis.service";
+import { BoundedSemaphore } from "../common/semaphore";
+import { assertPositiveBigIntId } from "../common/validation";
 
 const approveSchema = z.object({
   planId: z.string().trim().min(1),
@@ -55,22 +59,26 @@ interface MoveRow {
  */
 @Injectable()
 export class DispatcherService {
+  private readonly semaphore = new BoundedSemaphore(env.BOOKING_CONCURRENCY_LIMIT);
+
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(ClockService) private readonly clock: ClockService,
     @Inject(RedisService) private readonly redis: RedisService,
   ) {}
 
-  private async writeConflictAudit(params: {
-    incidentId: string;
-    actor: string;
-    action: "RESCUE_CONFLICT" | "RESCUE_STALE" | "OVERRIDE_BLOCKED";
-    requestId?: string;
-    details: Record<string, unknown>;
-    stalePlanId?: string;
-    replanPayload?: Record<string, unknown>;
-  }): Promise<void> {
-    const client = await this.db.pool.connect();
+  private async writeConflictAudit(
+    client: PoolClient,
+    params: {
+      incidentId: string;
+      actor: string;
+      action: "RESCUE_CONFLICT" | "RESCUE_STALE" | "OVERRIDE_BLOCKED";
+      requestId?: string;
+      details: Record<string, unknown>;
+      stalePlanId?: string;
+      replanPayload?: Record<string, unknown>;
+    },
+  ): Promise<void> {
     try {
       await client.query("BEGIN");
       const now = this.clock.now();
@@ -119,12 +127,11 @@ export class DispatcherService {
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {});
       throw err;
-    } finally {
-      client.release();
     }
   }
 
   async approvePlan(incidentId: string, rawBody: unknown) {
+    const validIncidentId = assertPositiveBigIntId(incidentId, "incidentId");
     const parsed = approveSchema.safeParse(rawBody);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -132,9 +139,10 @@ export class DispatcherService {
         message: parsed.error.issues.map((i) => i.message).join("; "),
       });
     }
-    const input = parsed.data;
+    const input = { ...parsed.data, planId: assertPositiveBigIntId(parsed.data.planId, "planId") };
     const now = this.clock.now();
 
+    return this.semaphore.withPermit(async () => {
     const client = await this.db.pool.connect();
     let inTx = false;
     let invalidateKey: { laneCode: string; zone: string } | null = null;
@@ -157,7 +165,7 @@ export class DispatcherService {
          FROM incident
          WHERE id = $1::bigint
          FOR UPDATE`,
-        [incidentId],
+        [validIncidentId],
       );
       if (incRes.rows.length === 0) {
         throw new NotFoundException({
@@ -170,7 +178,7 @@ export class DispatcherService {
       if (incident.version !== input.expectedVersion || incident.status !== "AWAITING_APPROVAL") {
         await client.query("ROLLBACK");
         inTx = false;
-        await this.writeConflictAudit({
+        await this.writeConflictAudit(client, {
           incidentId: incident.id,
           actor: input.actor,
           action: "RESCUE_CONFLICT",
@@ -320,7 +328,7 @@ export class DispatcherService {
       if (staleReason) {
         await client.query("ROLLBACK");
         inTx = false;
-        await this.writeConflictAudit({
+        await this.writeConflictAudit(client, {
           incidentId: incident.id,
           actor: input.actor,
           action: "RESCUE_STALE",
@@ -488,6 +496,11 @@ export class DispatcherService {
         await this.redis.invalidateAvailability(invalidateKey.laneCode, invalidateKey.zone);
       }
 
+      void this.redis.publishRealtimeEvent({
+        type: "rescue:decision",
+        payload: { incidentId: incident.id, action: "RESCUE_APPROVED", planId: plan.id },
+      });
+
       return {
         incidentId: incident.id,
         planId: plan.id,
@@ -510,6 +523,7 @@ export class DispatcherService {
     } finally {
       client.release();
     }
+    });
   }
 
   /**
@@ -517,6 +531,7 @@ export class DispatcherService {
    * `RESCUE_APPROVED` shipments to `RESCUED` atomically (`DATABASE.md §6.5`).
    */
   async completePickup(incidentId: string, rawBody: unknown) {
+    const validIncidentId = assertPositiveBigIntId(incidentId, "incidentId");
     const parsed = pickupSchema.safeParse(rawBody);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -527,6 +542,7 @@ export class DispatcherService {
     const input = parsed.data;
     const now = this.clock.now();
 
+    return this.semaphore.withPermit(async () => {
     const client = await this.db.pool.connect();
     let inTx = false;
     try {
@@ -542,7 +558,7 @@ export class DispatcherService {
          FROM incident
          WHERE id = $1::bigint
          FOR UPDATE`,
-        [incidentId],
+        [validIncidentId],
       );
       if (incRes.rows.length === 0) {
         throw new NotFoundException({
@@ -555,7 +571,7 @@ export class DispatcherService {
       if (incident.status === "COMPLETED") {
         await client.query("ROLLBACK");
         inTx = false;
-        await this.writeConflictAudit({
+        await this.writeConflictAudit(client, {
           incidentId: incident.id,
           actor: input.actor,
           action: "RESCUE_CONFLICT",
@@ -571,7 +587,7 @@ export class DispatcherService {
       if (incident.status !== "APPROVED" || incident.version !== input.expectedVersion) {
         await client.query("ROLLBACK");
         inTx = false;
-        await this.writeConflictAudit({
+        await this.writeConflictAudit(client, {
           incidentId: incident.id,
           actor: input.actor,
           action: "RESCUE_CONFLICT",
@@ -621,6 +637,11 @@ export class DispatcherService {
       await client.query("COMMIT");
       inTx = false;
 
+      void this.redis.publishRealtimeEvent({
+        type: "rescue:decision",
+        payload: { incidentId: incident.id, action: "PICKUP_COMPLETED" },
+      });
+
       return {
         incidentId: incident.id,
         status: "COMPLETED",
@@ -635,6 +656,7 @@ export class DispatcherService {
     } finally {
       client.release();
     }
+    });
   }
 
   /**
@@ -643,6 +665,7 @@ export class DispatcherService {
    * compartments never transiently violate `CHECK (reserved BETWEEN 0 AND capacity)`.
    */
   async overridePlan(incidentId: string, rawBody: unknown) {
+    const validIncidentId = assertPositiveBigIntId(incidentId, "incidentId");
     const parsed = approveSchema.safeParse(rawBody);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -650,9 +673,10 @@ export class DispatcherService {
         message: parsed.error.issues.map((i) => i.message).join("; "),
       });
     }
-    const input = parsed.data;
+    const input = { ...parsed.data, planId: assertPositiveBigIntId(parsed.data.planId, "planId") };
     const now = this.clock.now();
 
+    return this.semaphore.withPermit(async () => {
     const client = await this.db.pool.connect();
     let inTx = false;
     let invalidateKey: { laneCode: string; zone: string } | null = null;
@@ -675,7 +699,7 @@ export class DispatcherService {
          FROM incident
          WHERE id = $1::bigint
          FOR UPDATE`,
-        [incidentId],
+        [validIncidentId],
       );
       if (incRes.rows.length === 0) {
         throw new NotFoundException({
@@ -688,7 +712,7 @@ export class DispatcherService {
       if (incident.status === "COMPLETED") {
         await client.query("ROLLBACK");
         inTx = false;
-        await this.writeConflictAudit({
+        await this.writeConflictAudit(client, {
           incidentId: incident.id,
           actor: input.actor,
           action: "OVERRIDE_BLOCKED",
@@ -704,7 +728,7 @@ export class DispatcherService {
       if (incident.status !== "APPROVED" || incident.version !== input.expectedVersion) {
         await client.query("ROLLBACK");
         inTx = false;
-        await this.writeConflictAudit({
+        await this.writeConflictAudit(client, {
           incidentId: incident.id,
           actor: input.actor,
           action: "RESCUE_CONFLICT",
@@ -903,7 +927,7 @@ export class DispatcherService {
       if (staleReason) {
         await client.query("ROLLBACK");
         inTx = false;
-        await this.writeConflictAudit({
+        await this.writeConflictAudit(client, {
           incidentId: incident.id,
           actor: input.actor,
           action: "RESCUE_STALE",
@@ -1060,6 +1084,11 @@ export class DispatcherService {
         await this.redis.invalidateAvailability(invalidateKey.laneCode, invalidateKey.zone);
       }
 
+      void this.redis.publishRealtimeEvent({
+        type: "rescue:decision",
+        payload: { incidentId: incident.id, action: "RESCUE_OVERRIDDEN", planId: newPlan.id },
+      });
+
       return {
         incidentId: incident.id,
         oldPlanId,
@@ -1076,5 +1105,6 @@ export class DispatcherService {
     } finally {
       client.release();
     }
+    });
   }
 }
