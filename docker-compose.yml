@@ -1,44 +1,9 @@
 name: FrostSlot
 
 services:
-  web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile.vite
-      args:
-        VITE_SERVER_URL: http://localhost:3000
-    env_file:
-      - apps/web/.env
-    ports:
-      - "3001:3000"
-    environment:
-      - NODE_ENV=production
-    depends_on:
-      - server
-    restart: unless-stopped
-
-  server:
-    build:
-      context: .
-      dockerfile: apps/server/Dockerfile
-    env_file:
-      - apps/server/.env
-    ports:
-      - "3000:3000"
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - CORS_ORIGIN=http://localhost:3001
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/FrostSlot
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-
   db:
     image: postgres:16-alpine
     container_name: FrostSlot-postgres
-    # WARNING: Configure database credentials via environment variables before production use.
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-FrostSlot}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -48,10 +13,108 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-FrostSlot}"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: FrostSlot-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+      target: builder
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/FrostSlot
+    command:
+      [
+        "sh",
+        "-c",
+        "bun --bun ./packages/db/node_modules/.bin/prisma migrate deploy --config ./packages/db/prisma.config.ts && bun run ./packages/db/src/seed.ts",
+      ]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    ports:
+      - "5050:5050"
+    environment:
+      - NODE_ENV=production
+      - PORT=5050
+      - CORS_ORIGIN=http://localhost:5173
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/FrostSlot
+      - REDIS_URL=redis://redis:6379
+      - DEMO_MODE=true
+      - PG_POOL_MAX=25
+      - BOOKING_CONCURRENCY_LIMIT=20
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:5050/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/FrostSlot
+      - REDIS_URL=redis://redis:6379
+      - CORS_ORIGIN=http://localhost:5173
+    command: ["bun", "run", "dist/worker.mjs"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile.vite
+      args:
+        VITE_SERVER_URL: http://localhost:5173
+    ports:
+      - "5173:5173"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173/ >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    depends_on:
+      server:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

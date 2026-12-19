@@ -1,0 +1,26 @@
+{
+  "name": "@FrostSlot/qa",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./lib/index.ts"
+    }
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "bullmq": "^5.61.0",
+    "ioredis": "^5.8.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@FrostSlot/config": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/pg": "^8.23.1",
+    "typescript": "^6.0.3",
+    "vitest": "catalog:"
+  }
+}

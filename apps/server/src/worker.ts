@@ -1,0 +1,32 @@
+import { env } from "@FrostSlot/env/server";
+
+import { FrostSlotWorkerRuntime } from "./alerts/worker-runtime";
+
+/**
+ * Worker entrypoint (`worker` service in Docker Compose).
+ * Hosts the transactional outbox relay and BullMQ alert-processing worker.
+ */
+async function startWorker() {
+  const runtime = new FrostSlotWorkerRuntime({
+    databaseUrl: env.DATABASE_URL,
+    redisUrl: env.REDIS_URL,
+    outboxPollMs: env.OUTBOX_POLL_MS,
+    backoffMs: env.WORKER_BACKOFF_MS,
+  });
+
+  await runtime.start();
+  console.log("FrostSlot worker connected to PostgreSQL and Redis.");
+
+  const shutdown = async () => {
+    await runtime.stop();
+    process.exit(0);
+  };
+
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}
+
+startWorker().catch((err) => {
+  console.error("Worker startup failed:", err);
+  process.exit(1);
+});

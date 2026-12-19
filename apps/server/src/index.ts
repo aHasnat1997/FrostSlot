@@ -1,19 +1,11 @@
-import "reflect-metadata";
 import { env } from "@FrostSlot/env/server";
-import { NestFactory } from "@nestjs/core";
 
-import { AppModule } from "./app.module";
+import { createApp } from "./app.factory";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
-  app.enableCors({
-    origin: env.CORS_ORIGIN,
-    methods: ["GET", "POST", "OPTIONS"],
-  });
-
-  await app.listen(3000);
-  console.log("Server is running on http://localhost:3000");
+  const app = await createApp();
+  await app.listen(env.PORT, "0.0.0.0");
+  console.log(`Server is running on http://0.0.0.0:${env.PORT}`);
 }
 
 bootstrap();

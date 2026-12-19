@@ -1,6 +1,17 @@
 # FrostSlot
 
-Created with [Better Fullstack](https://github.com/Marve10s/Better-Fullstack).
+B2B Cold-Chain Cargo Capacity & Emergency Re-allocation Platform.
+
+## Quick Start (Single-Command Docker Execution)
+
+```sh
+docker compose up --build
+```
+
+Starts PostgreSQL (`5432`), Redis (`6379`), automatic Prisma migrations + demo seed, the API server (`http://localhost:5050`), the planner worker, and the Operations Console (`http://localhost:5173`).
+
+- **AI Coding Agent Used:** Antigravity (Gemini)
+- **Google Stitch Project:** https://stitch.google.com/projects/6667725096034171165
 
 ## Applications and resources
 

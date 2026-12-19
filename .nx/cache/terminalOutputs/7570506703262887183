@@ -1,0 +1,70 @@
+[0m[2m[35m$[0m [2m[1mtsc --noEmit[0m
+[96mlib/db.ts[0m:[93m10[0m:[93m35[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m10[0m import { TEST_DATABASE_URL } from "./env.ts";
+[7m  [0m [91m                                  ~~~~~~~~~~[0m
+
+[96mlib/fleet-factory.ts[0m:[93m8[0m:[93m27[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m8[0m import { TestClock } from "./clock.ts";
+[7m [0m [91m                          ~~~~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m1[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m1[0m export * from "./burst.ts";
+[7m [0m [91m              ~~~~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m2[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m2[0m export * from "./clock.ts";
+[7m [0m [91m              ~~~~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m3[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m3[0m export * from "./db.ts";
+[7m [0m [91m              ~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m4[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m4[0m export * from "./env.ts";
+[7m [0m [91m              ~~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m5[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m5[0m export * from "./fault-injection.ts";
+[7m [0m [91m              ~~~~~~~~~~~~~~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m6[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m6[0m export * from "./fleet-factory.ts";
+[7m [0m [91m              ~~~~~~~~~~~~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m7[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m7[0m export * from "./inspectors.ts";
+[7m [0m [91m              ~~~~~~~~~~~~~~~~~[0m
+
+[96mlib/index.ts[0m:[93m8[0m:[93m15[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m8[0m export * from "./invariants.ts";
+[7m [0m [91m              ~~~~~~~~~~~~~~~~~[0m
+
+[96mlib/inspectors.ts[0m:[93m9[0m:[93m32[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m9[0m import { TEST_REDIS_URL } from "./env.ts";
+[7m [0m [91m                               ~~~~~~~~~~[0m
+
+[96mtest/harness.test.ts[0m:[93m28[0m:[93m8[0m - [91merror[0m[90m TS5097: [0mAn import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+
+[7m28[0m } from "../lib/index.ts";
+[7m  [0m [91m       ~~~~~~~~~~~~~~~~~[0m
+
+
+Found 12 errors in 5 files.
+
+Errors  Files
+     1  lib/db.ts[90m:10[0m
+     1  lib/fleet-factory.ts[90m:8[0m
+     8  lib/index.ts[90m:1[0m
+     1  lib/inspectors.ts[90m:9[0m
+     1  test/harness.test.ts[90m:28[0m

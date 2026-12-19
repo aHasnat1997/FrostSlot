@@ -1,0 +1,30 @@
+<testsuites id="" name="" tests="13" failures="0" skipped="0" errors="0" time="21.985930999999997">
+<testsuite name="frostslot.spec.ts" timestamp="2026-12-19T06:07:46.566Z" hostname="chromium" tests="13" failures="0" skipped="0" time="21.512" errors="0">
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-01 [FR-UI-01, FR-BKG-02]: book a split shipment in the form -&gt; both capacity strips and API data change" classname="frostslot.spec.ts" time="1.272">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-02 [FR-UI-01, FR-BKG-04]: book more than is free -&gt; exact error shown in role=status, capacity unchanged" classname="frostslot.spec.ts" time="0.978">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-03 [FR-UI-02, FR-INV-02]: run flash surge -&gt; booked equals free slots, 0 oversold, UI bars equal API" classname="frostslot.spec.ts" time="0.741">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-04 [FR-UI-02, NFR-PERF-03]: break TRK-03 chilled -&gt; incident and 2 full-rescue plans within 60 s" classname="frostslot.spec.ts" time="1.5">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-05 [FR-UI-01, FR-DSP-01, FR-AUD-01]: approve a plan via keyboard -&gt; cargo moves, statuses change, audit survives reload" classname="frostslot.spec.ts" time="2.188">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-06 [FR-UI-02, FR-DSP-03]: two browsers approve different plans for TRK-03 chilled -&gt; one Approved, one Conflict, one audit approval" classname="frostslot.spec.ts" time="1.608">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-07 [FR-UI-02, FR-IDM-03]: run retry storm -&gt; one shipment created, replay state shown" classname="frostslot.spec.ts" time="0.687">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-08 [FR-UI-01, FR-PLN-05, FR-DSP-05]: break TRK-04 frozen -&gt; 1 partial plan, 3 pallets stranded, confirmation dialog required" classname="frostslot.spec.ts" time="2.228">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-09 [FR-DSP-02]: target filled before approval -&gt; stale plan banner shown and refreshed" classname="frostslot.spec.ts" time="2.416">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-10 [FR-PLN-05]: break compartment with zero rescue capacity -&gt; NO_CAPACITY state shown" classname="frostslot.spec.ts" time="1.468">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-11 [FR-DSP-04]: override after cargo pickup is blocked (409 ALREADY_PICKED_UP)" classname="frostslot.spec.ts" time="2.183">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-12 [NFR-REL-01, NFR-REL-02]: degraded mode with Redis stopped -&gt; booking succeeds, alert processed after restore" classname="frostslot.spec.ts" time="3.59">
+</testcase>
+<testcase name="FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03) › E2E-A11Y-01 [FR-UI-01]: tablet 768px viewport has no horizontal overflow and live regions present" classname="frostslot.spec.ts" time="0.653">
+</testcase>
+</testsuite>
+</testsuites>

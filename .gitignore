@@ -2,6 +2,7 @@
 node_modules
 .pnp
 .pnp.js
+.nx
 
 # Build outputs
 dist
@@ -13,6 +14,7 @@ build
 .env*.local
 
 # IDEs and editors
+.vscode
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
