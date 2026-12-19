@@ -10,136 +10,136 @@
         "hash": "2803907092910513428"
       },
       {
-        "file": "docs/Candidate-Facing Technical Assignment-5.pdf",
-        "hash": "14228841883681928361"
-      },
-      {
-        "file": "docs/E2E-GUIDE.md",
-        "hash": "10594073058033684653"
-      },
-      {
-        "file": "AGENTS.md",
-        "hash": "8987575393914426461"
-      },
-      {
-        "file": "bts.jsonc",
-        "hash": "842746480517557043"
-      },
-      {
-        "file": "tsconfig.json",
-        "hash": "4878439949560514323"
-      },
-      {
-        "file": "playwright-report/index.html",
-        "hash": "12553916854278043050"
-      },
-      {
-        "file": "docs/frostslot-schema.sql",
-        "hash": "2008070592674622231"
-      },
-      {
-        "file": "README.md",
-        "hash": "3725626602127525434"
-      },
-      {
-        "file": "docs/frostslot-checks.sql",
-        "hash": "192560401862004400"
-      },
-      {
-        "file": ".agents/skills/frostslot-tdd/SKILL.md",
-        "hash": "11847130780952486793"
-      },
-      {
-        "file": "playwright-report/junit.xml",
-        "hash": "10778038944741335882"
-      },
-      {
-        "file": ".devcontainer/docker-compose.devcontainer.yml",
-        "hash": "7111161315425349032"
-      },
-      {
-        "file": ".agents/skills/git-commit/SKILL.md",
-        "hash": "8543939560764967276"
-      },
-      {
-        "file": "docker-compose.yml",
-        "hash": "11613672293841705292"
-      },
-      {
-        "file": "docs/DATABASE.md",
-        "hash": "8900551757711014516"
-      },
-      {
-        "file": "docs/DESIGN.md",
-        "hash": "7679111107096619540"
-      },
-      {
-        "file": "compose.test.yml",
-        "hash": "2419109396370278751"
-      },
-      {
-        "file": "CLAUDE.md",
-        "hash": "1322723503163142090"
-      },
-      {
         "file": ".github/workflows/ci.yml",
-        "hash": "2368434746593697859"
-      },
-      {
-        "file": "git-log.md",
-        "hash": "893557299639255277"
-      },
-      {
-        "file": "package.json",
-        "hash": "2932255033464570951"
-      },
-      {
-        "file": "test-results/.last-run.json",
-        "hash": "11141884120100644736"
+        "hash": "12417142492452360126"
       },
       {
         "file": "bun.lock",
         "hash": "12387121061755336722"
       },
       {
-        "file": "nx.json",
-        "hash": "17875371145652682598"
-      },
-      {
-        "file": ".dockerignore",
-        "hash": "8331037688169174964"
-      },
-      {
-        "file": "docs/frostslot.dbml",
-        "hash": "8999729166103405646"
-      },
-      {
-        "file": "docs/SRS.md",
-        "hash": "18400292202299953818"
-      },
-      {
-        "file": ".gitignore",
-        "hash": "15593368343022245444"
-      },
-      {
         "file": "bts.lock.json",
         "hash": "8125164909148649996"
-      },
-      {
-        "file": "playwright.config.ts",
-        "hash": "13532361507941711054"
-      },
-      {
-        "file": "docs/frostslot-seed.sql",
-        "hash": "1498491836750518186"
       },
       {
         "file": ".devcontainer/devcontainer.json",
         "hash": "492738771830778480"
       },
       {
+        "file": ".agents/skills/frostslot-tdd/SKILL.md",
+        "hash": "11847130780952486793"
+      },
+      {
+        "file": "docs/frostslot-checks.sql",
+        "hash": "192560401862004400"
+      },
+      {
+        "file": ".agents/skills/git-commit/SKILL.md",
+        "hash": "8543939560764967276"
+      },
+      {
+        "file": "package.json",
+        "hash": "2932255033464570951"
+      },
+      {
+        "file": ".gitignore",
+        "hash": "15593368343022245444"
+      },
+      {
         "file": "bunfig.toml",
         "hash": "8410844813301999387"
+      },
+      {
+        "file": "test-results/.last-run.json",
+        "hash": "11141884120100644736"
+      },
+      {
+        "file": "docker-compose.yml",
+        "hash": "11613672293841705292"
+      },
+      {
+        "file": "AGENTS.md",
+        "hash": "8987575393914426461"
+      },
+      {
+        "file": "docs/DATABASE.md",
+        "hash": "8900551757711014516"
+      },
+      {
+        "file": "docs/frostslot.dbml",
+        "hash": "8999729166103405646"
+      },
+      {
+        "file": "git-log.md",
+        "hash": "893557299639255277"
+      },
+      {
+        "file": "CLAUDE.md",
+        "hash": "1322723503163142090"
+      },
+      {
+        "file": "playwright-report/junit.xml",
+        "hash": "10778038944741335882"
+      },
+      {
+        "file": "README.md",
+        "hash": "3725626602127525434"
+      },
+      {
+        "file": "docs/Candidate-Facing Technical Assignment-5.pdf",
+        "hash": "14228841883681928361"
+      },
+      {
+        "file": "docs/frostslot-schema.sql",
+        "hash": "2008070592674622231"
+      },
+      {
+        "file": "docs/SRS.md",
+        "hash": "18400292202299953818"
+      },
+      {
+        "file": "compose.test.yml",
+        "hash": "2419109396370278751"
+      },
+      {
+        "file": "nx.json",
+        "hash": "17875371145652682598"
+      },
+      {
+        "file": "docs/DESIGN.md",
+        "hash": "7679111107096619540"
+      },
+      {
+        "file": "playwright.config.ts",
+        "hash": "13532361507941711054"
+      },
+      {
+        "file": "docs/E2E-GUIDE.md",
+        "hash": "10594073058033684653"
+      },
+      {
+        "file": "docs/frostslot-seed.sql",
+        "hash": "1498491836750518186"
+      },
+      {
+        "file": "tsconfig.json",
+        "hash": "4878439949560514323"
+      },
+      {
+        "file": ".devcontainer/docker-compose.devcontainer.yml",
+        "hash": "7111161315425349032"
+      },
+      {
+        "file": ".dockerignore",
+        "hash": "8331037688169174964"
+      },
+      {
+        "file": "playwright-report/index.html",
+        "hash": "12553916854278043050"
+      },
+      {
+        "file": "bts.jsonc",
+        "hash": "842746480517557043"
       }
     ],
     "projectFileMap": {
@@ -895,7 +895,7 @@
         },
         {
           "file": "packages/qa/reports/perf.json",
-          "hash": "17391080970495283198"
+          "hash": "6672316403156107902"
         },
         {
           "file": "packages/qa/scripts/check-traceability.ts",

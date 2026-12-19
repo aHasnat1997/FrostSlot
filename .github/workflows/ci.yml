@@ -11,31 +11,6 @@ jobs:
     name: Type Check, Build, Full QA & E2E
     runs-on: ubuntu-latest
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: frostslot_test
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres -d frostslot_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6380:6379
-        options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-
     env:
       CI: "true"
       NX_DAEMON: "false"
@@ -68,6 +43,9 @@ jobs:
       - name: Unit tests
         run: bun run qa:unit
 
+      - name: Start test infrastructure
+        run: bun run qa:infra:up
+
       - name: Integration tests
         run: bun run qa:integration
 
@@ -75,7 +53,7 @@ jobs:
         run: bun run qa:concurrency
 
       - name: Install Playwright Chromium
-        run: bunx playwright install chromium
+        run: bunx playwright install --with-deps chromium
 
       - name: Playwright E2E tests
         run: bun run qa:e2e
@@ -94,3 +72,7 @@ jobs:
             packages/qa/reports/QA-REPORT.md
             packages/qa/reports/perf.json
             packages/qa/reports/mutations.json
+
+      - name: Stop test infrastructure
+        if: always()
+        run: bun run qa:infra:down

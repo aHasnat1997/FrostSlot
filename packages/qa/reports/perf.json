@@ -1,11 +1,11 @@
 {
   "metric": "alert-to-plans-ready",
   "runs": 50,
-  "p50Ms": 78.18,
-  "p95Ms": 103.66,
-  "maxMs": 106.38,
+  "p50Ms": 77.88,
+  "p95Ms": 103.09,
+  "maxMs": 105.84,
   "hardGateMs": 60000,
   "nfrTargetP95Ms": 5000,
   "passed": true,
-  "measuredAt": "2026-12-19T06:09:57.018Z"
+  "measuredAt": "2026-12-19T06:53:58.499Z"
 }
