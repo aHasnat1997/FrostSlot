@@ -1,5 +1,5 @@
 {
-  "key": "15086160655999541352",
+  "key": "16482105312009676460",
   "data": {
     "nodes": {
       "npm:@adobe/css-tools@4.5.0": {
@@ -1766,6 +1766,15 @@
           "hash": "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="
         }
       },
+      "npm:@scarf/scarf@1.4.0": {
+        "type": "npm",
+        "name": "npm:@scarf/scarf@1.4.0",
+        "data": {
+          "version": "1.4.0",
+          "packageName": "@scarf/scarf",
+          "hash": "sha512-xxeapPiUXdZAE3che6f3xogoJPeZgig6omHEy1rIY5WVsB3H2BHNnZH+gHG6x91SCWyQCzWGsuL2Hh3ClO5/qQ=="
+        }
+      },
       "npm:@sec-ant/readable-stream@0.4.1": {
         "type": "npm",
         "name": "npm:@sec-ant/readable-stream@0.4.1",
@@ -2601,6 +2610,15 @@
           "version": "2.2.0",
           "packageName": "@types/serve-static",
           "hash": "sha512-8mam4H1NHLtu7nmtalF7eyBH14QyOASmcxHhSfEoRyr0nP/YdoesEtU+uSRvMe96TW/HPTtkoKqQLl53N7UXMQ=="
+        }
+      },
+      "npm:@types/swagger-ui-express@4.1.8": {
+        "type": "npm",
+        "name": "npm:@types/swagger-ui-express@4.1.8",
+        "data": {
+          "version": "4.1.8",
+          "packageName": "@types/swagger-ui-express",
+          "hash": "sha512-AhZV8/EIreHFmBV5wAs0gzJUNq9JbbSXgJLQubCC0jtIo6prnI9MIRRxnU4MZX9RB9yXxF1V4R7jtLl/Wcj31g=="
         }
       },
       "npm:@types/validate-npm-package-name@4.0.2": {
@@ -6932,6 +6950,24 @@
           "hash": "sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw=="
         }
       },
+      "npm:swagger-ui-dist@5.36.0": {
+        "type": "npm",
+        "name": "npm:swagger-ui-dist@5.36.0",
+        "data": {
+          "version": "5.36.0",
+          "packageName": "swagger-ui-dist",
+          "hash": "sha512-Lt6/Kb0gXmLdiabLhvso4VdJP9V7qJWB0zh0gzeXUV3+CMOTzMmvpJRSXN7EAjfwixwmoi9ezDbLHiexC7lA9A=="
+        }
+      },
+      "npm:swagger-ui-express@5.0.1": {
+        "type": "npm",
+        "name": "npm:swagger-ui-express@5.0.1",
+        "data": {
+          "version": "5.0.1",
+          "packageName": "swagger-ui-express",
+          "hash": "sha512-SrNU3RiBGTLLmFU8GIJdOdanJTl4TOmT27tt3bWWHppqYmAZ6IDuEuBvMU6nZq0zLEe6b/1rACXCgLZqO6ZfrA=="
+        }
+      },
       "npm:symbol-tree@3.2.4": {
         "type": "npm",
         "name": "npm:symbol-tree@3.2.4",
@@ -10298,6 +10334,15 @@
           "hash": "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="
         }
       },
+      "npm:@scarf/scarf": {
+        "type": "npm",
+        "name": "npm:@scarf/scarf",
+        "data": {
+          "version": "1.4.0",
+          "packageName": "@scarf/scarf",
+          "hash": "sha512-xxeapPiUXdZAE3che6f3xogoJPeZgig6omHEy1rIY5WVsB3H2BHNnZH+gHG6x91SCWyQCzWGsuL2Hh3ClO5/qQ=="
+        }
+      },
       "npm:@sec-ant/readable-stream": {
         "type": "npm",
         "name": "npm:@sec-ant/readable-stream",
@@ -11133,6 +11178,15 @@
           "version": "2.2.0",
           "packageName": "@types/serve-static",
           "hash": "sha512-8mam4H1NHLtu7nmtalF7eyBH14QyOASmcxHhSfEoRyr0nP/YdoesEtU+uSRvMe96TW/HPTtkoKqQLl53N7UXMQ=="
+        }
+      },
+      "npm:@types/swagger-ui-express": {
+        "type": "npm",
+        "name": "npm:@types/swagger-ui-express",
+        "data": {
+          "version": "4.1.8",
+          "packageName": "@types/swagger-ui-express",
+          "hash": "sha512-AhZV8/EIreHFmBV5wAs0gzJUNq9JbbSXgJLQubCC0jtIo6prnI9MIRRxnU4MZX9RB9yXxF1V4R7jtLl/Wcj31g=="
         }
       },
       "npm:@types/validate-npm-package-name": {
@@ -15462,6 +15516,24 @@
           "version": "7.2.0",
           "packageName": "supports-color",
           "hash": "sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw=="
+        }
+      },
+      "npm:swagger-ui-dist": {
+        "type": "npm",
+        "name": "npm:swagger-ui-dist",
+        "data": {
+          "version": "5.36.0",
+          "packageName": "swagger-ui-dist",
+          "hash": "sha512-Lt6/Kb0gXmLdiabLhvso4VdJP9V7qJWB0zh0gzeXUV3+CMOTzMmvpJRSXN7EAjfwixwmoi9ezDbLHiexC7lA9A=="
+        }
+      },
+      "npm:swagger-ui-express": {
+        "type": "npm",
+        "name": "npm:swagger-ui-express",
+        "data": {
+          "version": "5.0.1",
+          "packageName": "swagger-ui-express",
+          "hash": "sha512-SrNU3RiBGTLLmFU8GIJdOdanJTl4TOmT27tt3bWWHppqYmAZ6IDuEuBvMU6nZq0zLEe6b/1rACXCgLZqO6ZfrA=="
         }
       },
       "npm:symbol-tree": {

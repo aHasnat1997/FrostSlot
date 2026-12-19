@@ -27,7 +27,8 @@ export class TokenBucketMiddleware implements NestMiddleware {
     if (
       req.method === "OPTIONS" ||
       url.startsWith("/api/health") ||
-      url.startsWith("/api/test/")
+      url.startsWith("/api/test/") ||
+      url.startsWith("/api-docs")
     ) {
       next();
       return;

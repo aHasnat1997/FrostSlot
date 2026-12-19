@@ -5,131 +5,6 @@
   "nxJsonPlugins": [],
   "fileMap": {
     "projectFileMap": {
-      "@FrostSlot/env": [
-        {
-          "file": "packages/env/package.json",
-          "hash": "3813244786788908980",
-          "deps": [
-            "@FrostSlot/config",
-            "npm:@types/bun@1.4.5",
-            "npm:typescript@6.0.3",
-            "npm:@t3-oss/env-core@0.13.11",
-            "npm:dotenv@17.4.2",
-            "npm:zod@4.6.7"
-          ]
-        },
-        {
-          "file": "packages/env/src/native.ts",
-          "hash": "16725591569404850151"
-        },
-        {
-          "file": "packages/env/src/server.ts",
-          "hash": "1228863758682381854"
-        },
-        {
-          "file": "packages/env/src/web.ts",
-          "hash": "553223365301108057"
-        },
-        {
-          "file": "packages/env/tsconfig.json",
-          "hash": "4878439949560514323"
-        }
-      ],
-      "@FrostSlot/domain": [
-        {
-          "file": "packages/domain/package.json",
-          "hash": "7673286292330893032",
-          "deps": [
-            "@FrostSlot/config",
-            "npm:fast-check@4.11.1",
-            "npm:typescript@6.0.3",
-            "npm:vitest@4.1.8",
-            "npm:zod@4.6.7"
-          ]
-        },
-        {
-          "file": "packages/domain/src/__tests__/allocation.test.ts",
-          "hash": "16995248905268603281"
-        },
-        {
-          "file": "packages/domain/src/__tests__/planner.test.ts",
-          "hash": "7610541341321359865"
-        },
-        {
-          "file": "packages/domain/src/advisor.ts",
-          "hash": "16639718423203170218"
-        },
-        {
-          "file": "packages/domain/src/allocation.ts",
-          "hash": "5281641524460386591"
-        },
-        {
-          "file": "packages/domain/src/index.ts",
-          "hash": "11170995667147963004"
-        },
-        {
-          "file": "packages/domain/src/planner.ts",
-          "hash": "11032641516462741028"
-        },
-        {
-          "file": "packages/domain/tsconfig.json",
-          "hash": "12228113322173874310"
-        }
-      ],
-      "@FrostSlot/db": [
-        {
-          "file": "packages/db/.gitignore",
-          "hash": "12480028798415289044"
-        },
-        {
-          "file": "packages/db/docker-compose.yml",
-          "hash": "15504105281895264970"
-        },
-        {
-          "file": "packages/db/package.json",
-          "hash": "9015590348596539151",
-          "deps": [
-            "@FrostSlot/config",
-            "npm:@types/pg@8.23.1",
-            "npm:prisma@7.10.1",
-            "npm:typescript@6.0.3",
-            "@FrostSlot/env",
-            "npm:@prisma/adapter-pg@7.10.1",
-            "npm:@prisma/client@7.10.1",
-            "npm:dotenv@17.4.2",
-            "npm:pg@8.23.1",
-            "npm:zod@4.6.7"
-          ]
-        },
-        {
-          "file": "packages/db/prisma.config.ts",
-          "hash": "11864156888429536501"
-        },
-        {
-          "file": "packages/db/prisma/migrations/20261218000000_init/migration.sql",
-          "hash": "2008070592674622231"
-        },
-        {
-          "file": "packages/db/prisma/migrations/migration_lock.toml",
-          "hash": "872437952673290735"
-        },
-        {
-          "file": "packages/db/prisma/schema/schema.prisma",
-          "hash": "4453644426998011780"
-        },
-        {
-          "file": "packages/db/src/index.ts",
-          "hash": "5202095879246647413"
-        },
-        {
-          "file": "packages/db/src/seed.ts",
-          "hash": "9476705546827162604"
-        },
-        {
-          "file": "packages/db/tsconfig.json",
-          "hash": "7250688768302352864"
-        }
-      ],
       "@FrostSlot/config": [
         {
           "file": "packages/config/package.json",
@@ -138,122 +13,6 @@
         {
           "file": "packages/config/tsconfig.base.json",
           "hash": "9359892608359116812"
-        }
-      ],
-      "@FrostSlot/qa": [
-        {
-          "file": "packages/qa/lib/burst.ts",
-          "hash": "17874042099524654208"
-        },
-        {
-          "file": "packages/qa/lib/chaos.ts",
-          "hash": "15321425886541373909"
-        },
-        {
-          "file": "packages/qa/lib/clock.ts",
-          "hash": "5374801031213023331"
-        },
-        {
-          "file": "packages/qa/lib/db.ts",
-          "hash": "5876735965073257018"
-        },
-        {
-          "file": "packages/qa/lib/env.ts",
-          "hash": "16612360672712992241"
-        },
-        {
-          "file": "packages/qa/lib/fault-injection.ts",
-          "hash": "8204880040349859146"
-        },
-        {
-          "file": "packages/qa/lib/fleet-factory.ts",
-          "hash": "10927506524568173758"
-        },
-        {
-          "file": "packages/qa/lib/index.ts",
-          "hash": "2565317717906067829"
-        },
-        {
-          "file": "packages/qa/lib/inspectors.ts",
-          "hash": "7533084592858357127"
-        },
-        {
-          "file": "packages/qa/lib/invariants.ts",
-          "hash": "11704164882604032959"
-        },
-        {
-          "file": "packages/qa/mutations/mutations.ts",
-          "hash": "5327963021061655850"
-        },
-        {
-          "file": "packages/qa/mutations/runner.ts",
-          "hash": "8564268284854681928"
-        },
-        {
-          "file": "packages/qa/package.json",
-          "hash": "17486614345728939139",
-          "deps": [
-            "@FrostSlot/config",
-            "npm:@types/bun@1.4.5",
-            "npm:@types/pg@8.23.1",
-            "npm:typescript@6.0.3",
-            "npm:vitest@4.1.8",
-            "npm:bullmq@5.81.6",
-            "npm:ioredis@5.11.1",
-            "npm:pg@8.23.1"
-          ]
-        },
-        {
-          "file": "packages/qa/reports/PROGRESS.md",
-          "hash": "4427642399084176777"
-        },
-        {
-          "file": "packages/qa/reports/QA-REPORT.md",
-          "hash": "5157661040190408569"
-        },
-        {
-          "file": "packages/qa/reports/mutations.json",
-          "hash": "1217817028509334751"
-        },
-        {
-          "file": "packages/qa/reports/perf.json",
-          "hash": "3715880049910520459"
-        },
-        {
-          "file": "packages/qa/scripts/check-traceability.ts",
-          "hash": "16168287172308440581"
-        },
-        {
-          "file": "packages/qa/scripts/generate-qa-report.ts",
-          "hash": "5122644891883679252"
-        },
-        {
-          "file": "packages/qa/scripts/load-benchmark.ts",
-          "hash": "16768487816249370420"
-        },
-        {
-          "file": "packages/qa/scripts/run-e2e.ts",
-          "hash": "354697585127575349"
-        },
-        {
-          "file": "packages/qa/test/harness.test.ts",
-          "hash": "665105259537489955"
-        },
-        {
-          "file": "packages/qa/test/schema-drift.test.ts",
-          "hash": "8532978924593876175"
-        },
-        {
-          "file": "packages/qa/test/server-concurrency.test.ts",
-          "hash": "13169773139400020499"
-        },
-        {
-          "file": "packages/qa/tsconfig.json",
-          "hash": "11707812743402443009"
-        },
-        {
-          "file": "packages/qa/vitest.config.ts",
-          "hash": "6767954898583927577"
         }
       ],
       "@FrostSlot/api": [
@@ -296,6 +55,36 @@
         {
           "file": "packages/api/tsconfig.json",
           "hash": "7250688768302352864"
+        }
+      ],
+      "@FrostSlot/env": [
+        {
+          "file": "packages/env/package.json",
+          "hash": "3813244786788908980",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@types/bun@1.4.5",
+            "npm:typescript@6.0.3",
+            "npm:@t3-oss/env-core@0.13.11",
+            "npm:dotenv@17.4.2",
+            "npm:zod@4.6.7"
+          ]
+        },
+        {
+          "file": "packages/env/src/native.ts",
+          "hash": "16725591569404850151"
+        },
+        {
+          "file": "packages/env/src/server.ts",
+          "hash": "1228863758682381854"
+        },
+        {
+          "file": "packages/env/src/web.ts",
+          "hash": "553223365301108057"
+        },
+        {
+          "file": "packages/env/tsconfig.json",
+          "hash": "4878439949560514323"
         }
       ],
       "web": [
@@ -602,7 +391,7 @@
         },
         {
           "file": "apps/server/package.json",
-          "hash": "4311244131467508320",
+          "hash": "2067450632407190284",
           "deps": [
             "@FrostSlot/config",
             "@FrostSlot/qa",
@@ -610,6 +399,7 @@
             "npm:@types/bun@1.4.5",
             "npm:@types/express@5.0.6",
             "npm:@types/pg@8.23.1",
+            "npm:@types/swagger-ui-express@4.1.8",
             "npm:@vitest/coverage-v8@4.1.8",
             "npm:@vitest/ui@4.1.8",
             "npm:jsdom@29.1.1",
@@ -636,6 +426,7 @@
             "npm:reflect-metadata@0.2.2",
             "npm:rxjs@7.8.2",
             "npm:socket.io@4.8.4",
+            "npm:swagger-ui-express@5.0.1",
             "npm:zod@4.6.7"
           ]
         },
@@ -666,6 +457,10 @@
         {
           "file": "apps/server/src/__tests__/integration/rescue-planning.integration.test.ts",
           "hash": "12388850741594293483"
+        },
+        {
+          "file": "apps/server/src/__tests__/integration/swagger-docs.integration.test.ts",
+          "hash": "10940492752500427275"
         },
         {
           "file": "apps/server/src/__tests__/integration/traffic.integration.test.ts",
@@ -701,7 +496,7 @@
         },
         {
           "file": "apps/server/src/app.factory.ts",
-          "hash": "2795378189496727036"
+          "hash": "1229188878144876622"
         },
         {
           "file": "apps/server/src/app.module.ts",
@@ -757,7 +552,7 @@
         },
         {
           "file": "apps/server/src/common/token-bucket.middleware.ts",
-          "hash": "3472136546514202587"
+          "hash": "15532734728420113841"
         },
         {
           "file": "apps/server/src/common/validation.ts",
@@ -769,11 +564,19 @@
         },
         {
           "file": "apps/server/src/console/console.module.ts",
-          "hash": "3322081101893833899"
+          "hash": "912475089449454532"
         },
         {
           "file": "apps/server/src/console/console.service.ts",
           "hash": "6048477193319163597"
+        },
+        {
+          "file": "apps/server/src/docs/openapi.ts",
+          "hash": "13659587660458927893"
+        },
+        {
+          "file": "apps/server/src/docs/swagger-ui.ts",
+          "hash": "11807296054636028302"
         },
         {
           "file": "apps/server/src/health.controller.ts",
@@ -839,6 +642,221 @@
           "file": "apps/server/vitest.config.ts",
           "hash": "3813929161184558538"
         }
+      ],
+      "@FrostSlot/db": [
+        {
+          "file": "packages/db/.gitignore",
+          "hash": "12480028798415289044"
+        },
+        {
+          "file": "packages/db/docker-compose.yml",
+          "hash": "15504105281895264970"
+        },
+        {
+          "file": "packages/db/package.json",
+          "hash": "9015590348596539151",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@types/pg@8.23.1",
+            "npm:prisma@7.10.1",
+            "npm:typescript@6.0.3",
+            "@FrostSlot/env",
+            "npm:@prisma/adapter-pg@7.10.1",
+            "npm:@prisma/client@7.10.1",
+            "npm:dotenv@17.4.2",
+            "npm:pg@8.23.1",
+            "npm:zod@4.6.7"
+          ]
+        },
+        {
+          "file": "packages/db/prisma.config.ts",
+          "hash": "11864156888429536501"
+        },
+        {
+          "file": "packages/db/prisma/migrations/20261218000000_init/migration.sql",
+          "hash": "2008070592674622231"
+        },
+        {
+          "file": "packages/db/prisma/migrations/migration_lock.toml",
+          "hash": "872437952673290735"
+        },
+        {
+          "file": "packages/db/prisma/schema/schema.prisma",
+          "hash": "4453644426998011780"
+        },
+        {
+          "file": "packages/db/src/index.ts",
+          "hash": "5202095879246647413"
+        },
+        {
+          "file": "packages/db/src/seed.ts",
+          "hash": "9476705546827162604"
+        },
+        {
+          "file": "packages/db/tsconfig.json",
+          "hash": "7250688768302352864"
+        }
+      ],
+      "@FrostSlot/qa": [
+        {
+          "file": "packages/qa/lib/burst.ts",
+          "hash": "17874042099524654208"
+        },
+        {
+          "file": "packages/qa/lib/chaos.ts",
+          "hash": "15321425886541373909"
+        },
+        {
+          "file": "packages/qa/lib/clock.ts",
+          "hash": "5374801031213023331"
+        },
+        {
+          "file": "packages/qa/lib/db.ts",
+          "hash": "5876735965073257018"
+        },
+        {
+          "file": "packages/qa/lib/env.ts",
+          "hash": "16612360672712992241"
+        },
+        {
+          "file": "packages/qa/lib/fault-injection.ts",
+          "hash": "8204880040349859146"
+        },
+        {
+          "file": "packages/qa/lib/fleet-factory.ts",
+          "hash": "10927506524568173758"
+        },
+        {
+          "file": "packages/qa/lib/index.ts",
+          "hash": "2565317717906067829"
+        },
+        {
+          "file": "packages/qa/lib/inspectors.ts",
+          "hash": "7533084592858357127"
+        },
+        {
+          "file": "packages/qa/lib/invariants.ts",
+          "hash": "11704164882604032959"
+        },
+        {
+          "file": "packages/qa/mutations/mutations.ts",
+          "hash": "5410927942009320125"
+        },
+        {
+          "file": "packages/qa/mutations/runner.ts",
+          "hash": "8564268284854681928"
+        },
+        {
+          "file": "packages/qa/package.json",
+          "hash": "17486614345728939139",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:@types/bun@1.4.5",
+            "npm:@types/pg@8.23.1",
+            "npm:typescript@6.0.3",
+            "npm:vitest@4.1.8",
+            "npm:bullmq@5.81.6",
+            "npm:ioredis@5.11.1",
+            "npm:pg@8.23.1"
+          ]
+        },
+        {
+          "file": "packages/qa/reports/PROGRESS.md",
+          "hash": "1068792416650267581"
+        },
+        {
+          "file": "packages/qa/reports/QA-REPORT.md",
+          "hash": "14982106323691119101"
+        },
+        {
+          "file": "packages/qa/reports/load-bench.json",
+          "hash": "9618521635099574458"
+        },
+        {
+          "file": "packages/qa/reports/mutations.json",
+          "hash": "8424258024432612732"
+        },
+        {
+          "file": "packages/qa/reports/perf.json",
+          "hash": "16358721506802635193"
+        },
+        {
+          "file": "packages/qa/scripts/check-traceability.ts",
+          "hash": "16168287172308440581"
+        },
+        {
+          "file": "packages/qa/scripts/generate-qa-report.ts",
+          "hash": "5122644891883679252"
+        },
+        {
+          "file": "packages/qa/scripts/load-benchmark.ts",
+          "hash": "7338942524868560627"
+        },
+        {
+          "file": "packages/qa/scripts/run-e2e.ts",
+          "hash": "354697585127575349"
+        },
+        {
+          "file": "packages/qa/test/harness.test.ts",
+          "hash": "665105259537489955"
+        },
+        {
+          "file": "packages/qa/test/schema-drift.test.ts",
+          "hash": "8532978924593876175"
+        },
+        {
+          "file": "packages/qa/test/server-concurrency.test.ts",
+          "hash": "13169773139400020499"
+        },
+        {
+          "file": "packages/qa/tsconfig.json",
+          "hash": "11707812743402443009"
+        },
+        {
+          "file": "packages/qa/vitest.config.ts",
+          "hash": "6767954898583927577"
+        }
+      ],
+      "@FrostSlot/domain": [
+        {
+          "file": "packages/domain/package.json",
+          "hash": "7673286292330893032",
+          "deps": [
+            "@FrostSlot/config",
+            "npm:fast-check@4.11.1",
+            "npm:typescript@6.0.3",
+            "npm:vitest@4.1.8",
+            "npm:zod@4.6.7"
+          ]
+        },
+        {
+          "file": "packages/domain/src/__tests__/allocation.test.ts",
+          "hash": "16995248905268603281"
+        },
+        {
+          "file": "packages/domain/src/__tests__/planner.test.ts",
+          "hash": "7610541341321359865"
+        },
+        {
+          "file": "packages/domain/src/advisor.ts",
+          "hash": "16639718423203170218"
+        },
+        {
+          "file": "packages/domain/src/allocation.ts",
+          "hash": "5281641524460386591"
+        },
+        {
+          "file": "packages/domain/src/index.ts",
+          "hash": "11170995667147963004"
+        },
+        {
+          "file": "packages/domain/src/planner.ts",
+          "hash": "11032641516462741028"
+        },
+        {
+          "file": "packages/domain/tsconfig.json",
+          "hash": "12228113322173874310"
+        }
       ]
     },
     "nonProjectFiles": [
@@ -872,7 +890,7 @@
       },
       {
         "file": "AGENTS.md",
-        "hash": "8987575393914426461"
+        "hash": "17765245461798749017"
       },
       {
         "file": "CLAUDE.md",
@@ -880,7 +898,7 @@
       },
       {
         "file": "README.md",
-        "hash": "9923568820042276705"
+        "hash": "3155686835507684771"
       },
       {
         "file": "bts.jsonc",
@@ -892,7 +910,7 @@
       },
       {
         "file": "bun.lock",
-        "hash": "17210782772580003843"
+        "hash": "12432042569668945318"
       },
       {
         "file": "bunfig.toml",
@@ -904,11 +922,11 @@
       },
       {
         "file": "docker-compose.yml",
-        "hash": "9222568423605348570"
+        "hash": "8953865079873472478"
       },
       {
         "file": "docker/nginx-lb.conf",
-        "hash": "5427320117806723885"
+        "hash": "12045608093226942710"
       },
       {
         "file": "docs/Candidate-Facing Technical Assignment-5.pdf",
@@ -925,6 +943,10 @@
       {
         "file": "docs/E2E-GUIDE.md",
         "hash": "10594073058033684653"
+      },
+      {
+        "file": "docs/SCALING-1M.md",
+        "hash": "8589505913728285387"
       },
       {
         "file": "docs/SRS.md",
@@ -972,5 +994,5 @@
       }
     ]
   },
-  "externalNodesHash": "13997453417237951371"
+  "externalNodesHash": "3691869289632312246"
 }
