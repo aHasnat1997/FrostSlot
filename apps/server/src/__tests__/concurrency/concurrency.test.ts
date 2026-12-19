@@ -271,29 +271,29 @@ describe("Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03
 
   it("TC-CON-04 [FR-IDM-04]: 20 concurrent alerts with same eventId -> one alert, one outbox, one incident (10 runs)", async () => {
     const { FrostSlotWorkerRuntime } = await import("../../alerts/worker-runtime");
-    const worker = new FrostSlotWorkerRuntime({
-      databaseUrl: TEST_DATABASE_URL,
-      redisUrl: TEST_REDIS_URL,
-      clock: () => clock.now(),
-      outboxPollMs: 50,
-      backoffMs: 50,
-    });
-    await worker.start();
-    try {
-      for (let run = 1; run <= CONCURRENCY_RUNS; run++) {
-        const factory = await resetWithClock();
-        const origin = await factory.createHub({ code: "DHK" });
-        const dest = await factory.createHub({ code: "CTG" });
-        const lane = await factory.createLane(origin.id, dest.id);
-        const trk = await factory.createTruck("TRK-C04");
-        const trip = await factory.createTrip({ truckId: trk.id, laneId: lane.id });
-        await factory.createCompartment({
-          tripId: trip.id,
-          laneId: lane.id,
-          zone: "CHILLED",
-          capacity: 8,
-        });
+    for (let run = 1; run <= CONCURRENCY_RUNS; run++) {
+      const factory = await resetWithClock();
+      const origin = await factory.createHub({ code: "DHK" });
+      const dest = await factory.createHub({ code: "CTG" });
+      const lane = await factory.createLane(origin.id, dest.id);
+      const trk = await factory.createTruck("TRK-C04");
+      const trip = await factory.createTrip({ truckId: trk.id, laneId: lane.id });
+      await factory.createCompartment({
+        tripId: trip.id,
+        laneId: lane.id,
+        zone: "CHILLED",
+        capacity: 8,
+      });
 
+      const worker = new FrostSlotWorkerRuntime({
+        databaseUrl: TEST_DATABASE_URL,
+        redisUrl: TEST_REDIS_URL,
+        clock: () => clock.now(),
+        outboxPollMs: 50,
+        backoffMs: 50,
+      });
+      await worker.start();
+      try {
         const eventId = `evt-con04-r${run}`;
         const summary = await httpBurst(baseUrl, 20, () => ({
           method: "POST",
@@ -336,9 +336,9 @@ describe("Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03
         });
 
         await assertInvariants(pool);
+      } finally {
+        await worker.stop();
       }
-    } finally {
-      await worker.stop();
     }
   });
 

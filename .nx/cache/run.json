@@ -1,8 +1,8 @@
 {
   "run": {
     "command": "nx run-many -t check-types",
-    "startTime": "2026-12-19T06:08:53.656Z",
-    "endTime": "2026-12-19T06:08:59.741Z",
+    "startTime": "2026-12-19T07:01:42.387Z",
+    "endTime": "2026-12-19T07:01:47.523Z",
     "inner": false
   },
   "tasks": [
@@ -11,8 +11,8 @@
       "target": "check-types",
       "projectName": "@FrostSlot/db",
       "hash": "396913252255615509",
-      "startTime": "2026-12-19T06:08:53.659Z",
-      "endTime": "2026-12-19T06:08:55.128Z",
+      "startTime": "2026-12-19T07:01:42.390Z",
+      "endTime": "2026-12-19T07:01:43.796Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -22,8 +22,8 @@
       "target": "check-types",
       "projectName": "@FrostSlot/domain",
       "hash": "8667864321699337801",
-      "startTime": "2026-12-19T06:08:53.659Z",
-      "endTime": "2026-12-19T06:08:55.198Z",
+      "startTime": "2026-12-19T07:01:42.390Z",
+      "endTime": "2026-12-19T07:01:44.120Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -33,8 +33,8 @@
       "target": "check-types",
       "projectName": "@FrostSlot/api",
       "hash": "3530463837216852966",
-      "startTime": "2026-12-19T06:08:55.139Z",
-      "endTime": "2026-12-19T06:08:55.861Z",
+      "startTime": "2026-12-19T07:01:43.807Z",
+      "endTime": "2026-12-19T07:01:44.606Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -43,9 +43,9 @@
       "taskId": "@FrostSlot/qa:check-types",
       "target": "check-types",
       "projectName": "@FrostSlot/qa",
-      "hash": "12742508902466087951",
-      "startTime": "2026-12-19T06:08:53.659Z",
-      "endTime": "2026-12-19T06:08:56.111Z",
+      "hash": "18077585691485419242",
+      "startTime": "2026-12-19T07:01:42.390Z",
+      "endTime": "2026-12-19T07:01:44.638Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -54,9 +54,9 @@
       "taskId": "server:check-types",
       "target": "check-types",
       "projectName": "server",
-      "hash": "14770646985226611442",
-      "startTime": "2026-12-19T06:08:56.139Z",
-      "endTime": "2026-12-19T06:08:59.224Z",
+      "hash": "10540280574162856697",
+      "startTime": "2026-12-19T07:01:44.649Z",
+      "endTime": "2026-12-19T07:01:46.409Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
@@ -66,8 +66,8 @@
       "target": "check-types",
       "projectName": "web",
       "hash": "8567971635880798457",
-      "startTime": "2026-12-19T06:08:55.871Z",
-      "endTime": "2026-12-19T06:08:59.729Z",
+      "startTime": "2026-12-19T07:01:44.616Z",
+      "endTime": "2026-12-19T07:01:47.514Z",
       "params": "",
       "cacheStatus": "cache-miss",
       "status": 0
