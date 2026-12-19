@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { StatusBanner, type StatusBannerTone } from "@/components/ui/status-banner";
-import { formatSpoilageCountdown } from "@/lib/fleet-metrics";
+import { formatClockTime, formatSpoilageCountdown } from "@/lib/fleet-metrics";
 import { cn } from "@/lib/utils";
 import type { DecisionOutcome, Incident } from "@/types/cold-chain";
 
@@ -117,16 +117,26 @@ export function IncidentRescuePanel({
             Incidents
           </h2>
           <div className="flex items-center gap-2">
-            <span
-              aria-live="polite"
-              data-testid="spoilage-countdown"
-              className={cn(
-                "text-[12px] font-semibold tabular-nums",
-                countdown.isUrgent ? "text-danger" : "text-warning",
-              )}
-            >
-              {countdown.label}
-            </span>
+            {incident.status === "COMPLETED" ? (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1 rounded-sm border border-success/40 bg-surface px-2 py-0.5 text-[12px] font-semibold text-success"
+              >
+                <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                <span>Rescued</span>
+              </span>
+            ) : (
+              <span
+                aria-live="polite"
+                data-testid="spoilage-countdown"
+                className={cn(
+                  "text-[12px] font-semibold tabular-nums",
+                  countdown.isUrgent ? "text-danger" : "text-warning",
+                )}
+              >
+                {countdown.label}
+              </span>
+            )}
             <span
               role="status"
               className={cn(
@@ -151,6 +161,10 @@ export function IncidentRescuePanel({
               No healthy compatible compartment can meet the spoilage deadline for{" "}
               {incident.truckId} · {incident.zone}.
             </p>
+            <p className="text-[12px] text-muted-ink">
+              Next step: free compatible slots on this lane or wait for an incoming healthy truck,
+              then click <strong className="text-ink">Replan</strong>.
+            </p>
             <button
               type="button"
               onClick={onReplan}
@@ -163,7 +177,8 @@ export function IncidentRescuePanel({
         ) : (
           <fieldset className="flex flex-col gap-2.5">
             <legend className="mb-1 text-[12px] leading-[16px] font-semibold text-muted-ink">
-              {incident.truckId} · {incident.zone} rescue plans ({incident.palletsAtRisk} pallets)
+              {incident.truckId} · {incident.zone} rescue plans ({incident.palletsAtRisk}{" "}
+              {incident.palletsAtRisk === 1 ? "pallet" : "pallets"})
             </legend>
 
             {incident.plans.map((plan) => {
@@ -231,7 +246,10 @@ export function IncidentRescuePanel({
 
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <span className="text-[13px] font-semibold text-primary tabular-nums">
-                      Transfer done by {plan.transferDoneBy}
+                      Transfer done by{" "}
+                      {plan.transferDoneBy.includes("T")
+                        ? formatClockTime(plan.transferDoneBy)
+                        : plan.transferDoneBy}
                     </span>
                     {plan.rank === 1 && plan.isFullRescue ? (
                       <span className="text-[12px] font-semibold text-success tabular-nums">
@@ -287,14 +305,19 @@ export function IncidentRescuePanel({
         ) : null}
 
         {incident.status === "COMPLETED" ? (
-          <button
-            type="button"
-            onClick={onOverride}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-sm border border-line bg-surface px-3 py-2 text-[12px] font-semibold text-ink hover:bg-background"
-          >
-            <Shuffle className="size-3.5" aria-hidden="true" />
-            <span>Test Override After Pickup (409)</span>
-          </button>
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={onOverride}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-sm border border-line bg-surface px-3 py-2 text-[12px] font-semibold text-ink hover:bg-background"
+            >
+              <Shuffle className="size-3.5" aria-hidden="true" />
+              <span>Test Override After Pickup (409)</span>
+            </button>
+            <p className="text-[12px] text-muted-ink">
+              Cargo has been handed off; clicking above verifies late overrides are safely blocked.
+            </p>
+          </div>
         ) : null}
 
         {decisionOutcome ? (

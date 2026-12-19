@@ -14,6 +14,8 @@ import {
   Zap,
 } from "lucide-react";
 
+import type { FleetMetrics } from "@/types/cold-chain";
+
 export interface DemoToolsBarProps {
   /** Triggers flash surge bookings to verify zero oversell. */
   onFlashSurge: () => void;
@@ -33,6 +35,8 @@ export interface DemoToolsBarProps {
   serverUnreachable: boolean;
   /** Restores the initial Appendix G seed. */
   onReset: () => void;
+  /** Live fleet metrics used for the dynamic summary line. */
+  metrics?: FleetMetrics;
   /** Optional summary text from the last demo run. */
   lastSummary?: string | null;
 }
@@ -52,8 +56,21 @@ export function DemoToolsBar({
   onToggleServerUnreachable,
   serverUnreachable,
   onReset,
+  metrics,
   lastSummary,
 }: DemoToolsBarProps) {
+  const actualText =
+    lastSummary ??
+    (metrics
+      ? `Actual: ${metrics.totalReserved} / ${metrics.totalCapacity} reserved, ${metrics.healthyFreeSlots} healthy free, 0 oversold`
+      : "Actual: awaiting live fleet snapshot");
+  const badgeLabel = serverUnreachable ? "Outage" : lastSummary ? "Pass" : "Ready";
+  const badgeTone = serverUnreachable
+    ? "text-danger"
+    : lastSummary
+      ? "text-success"
+      : "text-muted-ink";
+
   return (
     <section
       aria-label="Demo tools"
@@ -67,11 +84,11 @@ export function DemoToolsBar({
           <span className="text-[13px] leading-[18px] text-muted-ink">for evaluation</span>
         </div>
         <span
-          className="inline-flex items-center gap-1 text-[12px] leading-[16px] font-semibold text-success"
+          className={`inline-flex items-center gap-1 text-[12px] leading-[16px] font-semibold ${badgeTone}`}
           role="status"
         >
           <CheckCircle2 className="size-3.5" aria-hidden="true" />
-          <span>Pass</span>
+          <span>{badgeLabel}</span>
         </span>
       </div>
 
@@ -150,11 +167,9 @@ export function DemoToolsBar({
 
       <div className="flex flex-col gap-0.5 text-[13px] leading-[18px] text-ink tabular-nums">
         <p className="text-muted-ink">Expected: 0 oversold, atomic split &amp; idempotent retry</p>
-        <p className="inline-flex items-center gap-1 text-success">
+        <p className={`inline-flex items-center gap-1 ${badgeTone}`}>
           <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">
-            {lastSummary ?? "Actual: 48 / 86 reserved, 38 healthy free, 0 oversold"}
-          </span>
+          <span className="truncate">{actualText}</span>
         </p>
       </div>
     </section>

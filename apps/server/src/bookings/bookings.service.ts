@@ -8,14 +8,18 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  type OnModuleDestroy,
   UnprocessableEntityException,
 } from "@nestjs/common";
+import { Queue } from "bullmq";
+import Redis from "ioredis";
 import * as z from "zod";
 
 import { ClockService } from "../common/clock.service";
 import { DatabaseService } from "../common/database.service";
 import { RedisService } from "../common/redis.service";
 import { InFlightTracker } from "../test-support/in-flight.middleware";
+import type { AsyncBookingJobPayload } from "./booking-executor";
 import { BoundedSemaphore } from "./semaphore";
 
 const bookingBodySchema = z.object({
@@ -89,8 +93,10 @@ function isPgUniqueViolation(err: unknown): boolean {
  * 5. Execute atomic PostgreSQL transaction with `FOR UPDATE OF tc` row locks.
  */
 @Injectable()
-export class BookingsService {
+export class BookingsService implements OnModuleDestroy {
   private readonly semaphore = new BoundedSemaphore(env.BOOKING_CONCURRENCY_LIMIT);
+  private bookingQueueConn: Redis | null = null;
+  private bookingQueue: Queue<AsyncBookingJobPayload> | null = null;
 
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
@@ -98,6 +104,191 @@ export class BookingsService {
     @Inject(RedisService) private readonly redis: RedisService,
     @Inject(InFlightTracker) private readonly metrics: InFlightTracker,
   ) {}
+
+  private getBookingQueue(): Queue<AsyncBookingJobPayload> {
+    if (!this.bookingQueue) {
+      this.bookingQueueConn = new Redis(env.REDIS_URL, {
+        maxRetriesPerRequest: null,
+        connectTimeout: 800,
+      });
+      this.bookingQueueConn.on("error", () => {});
+      this.bookingQueue = new Queue<AsyncBookingJobPayload>("booking-processing", {
+        connection: this.bookingQueueConn,
+      });
+    }
+    return this.bookingQueue;
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.bookingQueue?.close().catch(() => {});
+    this.bookingQueueConn?.disconnect();
+  }
+
+  /**
+   * Queues a booking request onto BullMQ (`booking-processing`) for peak-surge
+   * absorption. Returns `202 Accepted` immediately; workers execute atomically
+   * and push the result to Socket.IO via Redis Pub/Sub.
+   */
+  async enqueueBookingAsync(input: CreateBookingInput & { clientId?: string }) {
+    const idempotencyKey = input.idempotencyKey?.trim();
+    if (!idempotencyKey) {
+      throw new BadRequestException({
+        code: "MISSING_IDEMPOTENCY_KEY",
+        message: "Idempotency-Key header is required",
+      });
+    }
+
+    const partnerHeader = input.partnerHeader?.trim();
+    if (!partnerHeader) {
+      throw new BadRequestException({
+        code: "MISSING_PARTNER_ID",
+        message: "X-Partner-Id header is required",
+      });
+    }
+
+    const parsed = bookingBodySchema.safeParse(input.body);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        code: "INVALID_BOOKING_PAYLOAD",
+        message: parsed.error.issues.map((issue) => issue.message).join("; "),
+      });
+    }
+    const data = parsed.data;
+    if (!Number.isInteger(data.pallets) || data.pallets <= 0) {
+      throw new BadRequestException({
+        code: "INVALID_PALLETS",
+        message: "pallets must be a positive integer",
+      });
+    }
+    if (!data.externalRef) {
+      throw new BadRequestException({
+        code: "MISSING_EXTERNAL_REF",
+        message: "externalRef is required",
+      });
+    }
+    const deliverByDate = new Date(data.deliverBy);
+    if (Number.isNaN(deliverByDate.getTime())) {
+      throw new BadRequestException({
+        code: "INVALID_DELIVER_BY",
+        message: "deliverBy must be a valid ISO timestamp",
+      });
+    }
+
+    const laneCode = `${data.originHub}-${data.destinationHub}`;
+    const cachedAvail = await this.redis.getAvailability(laneCode, data.zone);
+    if (cachedAvail === "0") {
+      throw new ConflictException({
+        code: "INSUFFICIENT_CAPACITY",
+        message: `Lane ${laneCode} (${data.zone}) is currently sold out`,
+        requested: data.pallets,
+        available: 0,
+      });
+    }
+
+    const requestHash = createHash("sha256")
+      .update(
+        JSON.stringify({
+          partnerHeader,
+          originHub: data.originHub,
+          destinationHub: data.destinationHub,
+          zone: data.zone,
+          pallets: data.pallets,
+          deliverBy: deliverByDate.toISOString(),
+          externalRef: data.externalRef,
+        }),
+      )
+      .digest("hex");
+
+    const now = this.clock.now();
+    const lookup = await this.semaphore.withPermit(async () => {
+      const partnerRes = await this.db.pool.query<{
+        id: number;
+        code: string;
+        rate_limit_per_sec: number;
+      }>(
+        `SELECT id, code, rate_limit_per_sec
+         FROM partner
+         WHERE code = $1 OR id::text = $1
+         LIMIT 1`,
+        [partnerHeader],
+      );
+      if (partnerRes.rows.length === 0) {
+        throw new BadRequestException({
+          code: "UNKNOWN_PARTNER",
+          message: `Unknown partner: ${partnerHeader}`,
+        });
+      }
+      const partner = partnerRes.rows[0]!;
+
+      const laneRes = await this.db.pool.query<{ id: number }>(
+        `SELECT l.id
+         FROM lane l
+         JOIN hub oh ON oh.id = l.origin_hub_id
+         JOIN hub dh ON dh.id = l.destination_hub_id
+         WHERE oh.code = $1 AND dh.code = $2
+         LIMIT 1`,
+        [data.originHub, data.destinationHub],
+      );
+      if (laneRes.rows.length === 0) {
+        throw new BadRequestException({
+          code: "UNKNOWN_LANE",
+          message: `Unknown lane: ${data.originHub} -> ${data.destinationHub}`,
+        });
+      }
+      return { partner, laneId: laneRes.rows[0]!.id };
+    });
+
+    const rateLimit = await this.redis.checkRateLimit(
+      lookup.partner.code,
+      lookup.partner.rate_limit_per_sec,
+      Math.floor(now.getTime() / 1_000),
+    );
+    if (!rateLimit.allowed) {
+      throw new HttpException(
+        {
+          code: "RATE_LIMITED",
+          message: `Rate limit exceeded for partner ${lookup.partner.code}`,
+          retryAfter: rateLimit.retryAfterSec,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const jobId = `bkg-${lookup.partner.code}-${idempotencyKey}`;
+    await this.getBookingQueue().add(
+      "process-booking",
+      {
+        idempotencyKey,
+        partnerId: lookup.partner.id,
+        partnerCode: lookup.partner.code,
+        laneId: lookup.laneId,
+        laneCode,
+        originHub: data.originHub,
+        destinationHub: data.destinationHub,
+        zone: data.zone,
+        pallets: data.pallets,
+        deliverBy: deliverByDate.toISOString(),
+        externalRef: data.externalRef,
+        requestHash,
+        clientId: input.clientId?.trim() || undefined,
+        enqueuedAt: now.toISOString(),
+      },
+      {
+        jobId,
+        attempts: 3,
+        backoff: { type: "exponential", delay: env.WORKER_BACKOFF_MS },
+        removeOnComplete: 1_000,
+        removeOnFail: 500,
+      },
+    );
+
+    return {
+      accepted: true,
+      status: "QUEUED",
+      queue: "booking-processing",
+      jobId,
+    };
+  }
 
   /** Invalidates the cached lane+zone availability key after capacity changes. */
   async invalidateAvailability(laneCode: string, zone: string): Promise<void> {
@@ -256,7 +447,7 @@ export class BookingsService {
         }
       }
 
-      return { partnerId: partner.id, laneId, replay: null };
+      return { partnerId: partner.id, partnerCode: partner.code, laneId, replay: null };
     });
 
     if (preflight.replay) {
@@ -278,6 +469,7 @@ export class BookingsService {
     return this.semaphore.withPermit(() =>
       this.executeBookingTransaction({
         partnerId: preflight.partnerId,
+        partnerCode: preflight.partnerCode ?? "",
         laneId: preflight.laneId,
         laneCode,
         idempotencyKey,
@@ -293,6 +485,7 @@ export class BookingsService {
 
   private async executeBookingTransaction(params: {
     partnerId: number;
+    partnerCode: string;
     laneId: number;
     laneCode: string;
     idempotencyKey: string;
@@ -522,6 +715,24 @@ export class BookingsService {
       };
 
       await client.query(
+        `INSERT INTO audit_event (
+           occurred_at, shipment_id, actor, action, outcome, details
+         )
+         VALUES ($1, $2::bigint, $3, 'BOOKING_CREATED', 'ACCEPTED', $4::jsonb)`,
+        [
+          params.now,
+          shipment.id,
+          params.partnerCode,
+          JSON.stringify({
+            shipmentCode: shipment.code,
+            pallets: Number(shipment.pallets),
+            zone: shipment.zone,
+            allocations: responseBody.allocations,
+          }),
+        ],
+      );
+
+      await client.query(
         `UPDATE idempotency_key
          SET response_status = 201, response_body = $1::jsonb, shipment_id = $2::bigint
          WHERE partner_id = $3 AND key = $4`,
@@ -530,6 +741,10 @@ export class BookingsService {
 
       await client.query("COMMIT");
       inTx = false;
+      void this.redis.publishRealtimeEvent({
+        type: "booking:created",
+        payload: { shipmentCode: shipment.code, zone: shipment.zone, pallets: Number(shipment.pallets) },
+      });
       return { status: 201, replay: false, body: responseBody };
     } catch (err) {
       if (inTx) {

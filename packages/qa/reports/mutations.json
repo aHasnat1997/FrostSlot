@@ -4,7 +4,7 @@
   "survived": 0,
   "errors": 0,
   "passed": true,
-  "measuredAt": "2026-12-19T06:06:45.794Z",
+  "measuredAt": "2026-12-19T10:20:35.336Z",
   "results": [
     {
       "id": "M1",
@@ -14,7 +14,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1328
+      "durationMs": 1435
     },
     {
       "id": "M2",
@@ -24,7 +24,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1452
+      "durationMs": 1581
     },
     {
       "id": "M3",
@@ -34,7 +34,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1133
+      "durationMs": 1170
     },
     {
       "id": "M4",
@@ -45,7 +45,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1406
+      "durationMs": 1493
     },
     {
       "id": "M5",
@@ -55,7 +55,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1225
+      "durationMs": 1364
     },
     {
       "id": "M6",
@@ -65,7 +65,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 2311
+      "durationMs": 4656
     },
     {
       "id": "M7",
@@ -76,7 +76,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1142
+      "durationMs": 1170
     },
     {
       "id": "M8",
@@ -86,7 +86,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 400
+      "durationMs": 392
     },
     {
       "id": "M9",
@@ -96,7 +96,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1142
+      "durationMs": 1174
     },
     {
       "id": "M10",
@@ -106,7 +106,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1337
+      "durationMs": 1301
     },
     {
       "id": "M11",
@@ -116,7 +116,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1270
+      "durationMs": 1171
     },
     {
       "id": "M12",
@@ -126,7 +126,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 385
+      "durationMs": 339
     }
   ]
 }

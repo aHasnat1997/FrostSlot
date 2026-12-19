@@ -1,6 +1,6 @@
 # FrostSlot
 
-B2B Cold-Chain Cargo Capacity & Emergency Re-allocation Platform.
+Real-time B2B Cold-Chain Cargo Capacity & Emergency Re-allocation Platform.
 
 ## Quick Start (Single-Command Docker Execution)
 
@@ -8,47 +8,77 @@ B2B Cold-Chain Cargo Capacity & Emergency Re-allocation Platform.
 docker compose up --build
 ```
 
-Starts PostgreSQL (`5432`), Redis (`6379`), automatic Prisma migrations + demo seed, the API server (`http://localhost:5050`), the planner worker, and the Operations Console (`http://localhost:5173`).
+Starts the multi-replica stack with zero manual setup:
+- **Operations Console:** http://localhost:5173 (Nginx serving React/Vite, proxying `/api/`, `/trpc/`, and `/socket.io/` to the load balancer)
+- **API Load Balancer:** http://localhost:5050/api/health (Nginx `ip_hash` fronting `server-1`, `server-2`, `server-3`)
+- **PostgreSQL 16 + PgBouncer:** `localhost:5432` (source of truth; auto-migrated + seeded; transaction pooling via PgBouncer)
+- **Redis 7:** `localhost:6379` (atomic Lua Token Bucket, Socket.IO Redis adapter/Pub-Sub, fail-open sold-out cache, worker heartbeat, BullMQ)
+- **BullMQ Workers:** `worker-1`, `worker-2` (transactional outbox, alerts, rescue planning, and async booking queue `booking-processing`)
+
+- **Scaling Blueprint:** [docs/SCALING-1M.md](docs/SCALING-1M.md) (measured single-host benchmarks + horizontal 1M-user architecture)
 
 - **AI Coding Agent Used:** Antigravity (Gemini)
-- **Google Stitch Project:** https://stitch.google.com/projects/6667725096034171165
+- **Google Stitch UI Design:** https://stitch.google.com/projects/6667725096034171165
+- **Auth / Paid API Keys:** None (intentionally unauthenticated prototype; zero external AI API keys required)
 
-## Applications and resources
+> **Note on `DEMO_MODE`:** `docker-compose.yml` sets `DEMO_MODE=true` so the evaluator's **Reset demo** button works immediately. Outside demo evaluation, set `DEMO_MODE=false` (the default in `@FrostSlot/env/server`), which returns `404` for all `/api/test/*` routes.
 
-- **react-vite** (typescript, frontend): `apps/web`; part `frontend:typescript:react-vite`
-- **nestjs** (typescript, backend): `apps/server`; part `backend:typescript:nestjs`
-- **postgres** (universal, database): `packages/db`; part `database:universal:postgres`
-- **nx** (universal, workspaceRunner): `.`; part `workspacerunner:universal:nx`
-- **devcontainer** (universal, developerEnvironment): `.`; part `developerenvironment:universal:devcontainer`
-- **docker-compose** (universal, containerOrchestration): `.`; part `containerorchestration:universal:docker-compose`
-- **github-actions** (universal, continuousIntegration): `.`; part `continuousintegration:universal:github-actions`
+---
 
-## Setup
+## 2-Minute Evaluator Walkthrough
 
-Install the SDKs for the selected languages before preparing dependencies. SwiftUI needs macOS, Xcode, and XcodeGen; Kotlin Android apps need a JDK and Android SDK; Flutter needs the Flutter SDK. Rust web apps also need the WebAssembly target and Trunk or Dioxus CLI.
+1. Open http://localhost:5173 — seeded fleet loads immediately (`48 / 86` reserved, `38` healthy free slots, `6` trucks).
+2. Click **New booking** (default partner `PARTNER-A` is pre-filled and valid), book `1` Chilled pallet Dhaka → Chattogram, and watch live capacity update. Try `50` pallets to verify atomic rejection with live preview.
+3. Click **Flash surge** — concurrent requests race for the remaining slots; zero overselling, zero `5xx`.
+4. Click **Retry storm** — repeated identical requests with the same `Idempotency-Key` create exactly one shipment (`X-Idempotent-Replay: true`).
+5. Click **Break TRK-03 Chilled** — cooling fails on that compartment only (`TRK-03 FROZEN` stays usable); deterministic rescue plans appear (`Fastest` before `Balanced`). Click **Competing Approval** to fire two simultaneous dispatcher decisions (1 winner, 1 clean `409 VERSION_CONFLICT`, gapless audit trail).
+6. Click **Approve**, then **Confirm Pickup** (`APPROVED → COMPLETED`, shipments `RESCUE_APPROVED → RESCUED`). Click **Break TRK-04 Frozen** to evaluate partial rescue confirmation (`3 pallets stranded`) or **No Capacity** (`TRK-05 FROZEN`).
+7. Click **Outage** to simulate API disconnection (Socket.IO disconnects, banner shows `Server unreachable`) and **Restore API** to reconnect. Click **Reset demo** to restore the initial 6-truck fleet.
+8. Watch the header pills for **Live (Socket.IO)** real-time push status (zero HTTP polling) and your per-browser **Token Bucket** (`Tokens X/10`, `-1` per request, `+1` every `10 s`, strictly capped at `10`).
 
-JavaScript dependencies are installed at the workspace root. Each native application keeps its own toolchain. Native package scripts require `bash` on PATH; install Git Bash on Windows. Run the shell commands below in Bash.
+---
 
-If dependencies were not prepared during creation, run:
+## Architecture & Core Guarantees
+
+```text
+FrostSlot/
+├── apps/
+│   ├── web/        # React + Vite + Tailwind + Zustand + RHF Operations Console (5173) + Playwright E2E
+│   └── server/     # NestJS REST/tRPC API (5050) + BullMQ Outbox/Planner Worker
+└── packages/
+    ├── domain/     # Pure allocation engine, rescue planner & strict Zod advisor boundary
+    ├── db/         # Prisma 7 schema/migrations (matching docs/frostslot-schema.sql) + seed
+    ├── api/        # Shared tRPC router
+    ├── env/        # Typed Zod environment validation
+    ├── config/     # Shared TypeScript configs
+    └── qa/         # Harness, invariant verifier, fault injection, M1..M12 mutation runner & reports
+```
+
+| Business Problem | Guarantee | Mechanism |
+|---|---|---|
+| **P1** Flash-surge overselling & split deadlocks | Zero oversells, all-or-nothing splits, zero deadlocks | `ORDER BY tc.id FOR UPDATE OF tc`, DB `CHECK (reserved BETWEEN 0 AND capacity)`, `BoundedSemaphore`, full rollback on shortage, plus `POST /api/bookings/async` (`202` -> BullMQ `booking-processing`) |
+| **P2** Duplicate webhooks & retry storms | Exactly-once effect & edge traffic shedding | `(partner_id, idempotency_key)` PK claim + `422 KEY_REUSED`, `UNIQUE (partner_id, external_ref)`, atomic Redis Lua Token Bucket (`10 max`, `+1 / 10 s`, fail-open), sold-out cache, transactional outbox + BullMQ retries/DLQ |
+| **P3** Mid-route cooling failure & AI boundary | Sub-minute rescue, zero invalid AI moves | Pure deterministic planner (`FASTEST`, `BALANCED`, `FEWEST_TRUCKS`, `PARTIAL` only when full is impossible), strict Zod + permutation guard (`LocalDeterministicAdvisor` labeled `RULES`), compartment-level failure scope |
+| **P4** Competing dispatcher overrides | Exactly one winner, clean `409` for all losers, immutable audit | Incident-first row lock + ascending compartment locks, `expectedVersion` check, single-connection conflict audit + `BoundedSemaphore`, append-only `audit_event` with contiguous `seq` |
+
+---
+
+## Local Development & Verification (Optional)
+
+You do **not** need local Node/Bun to evaluate via Docker. For development and QA:
 
 ```sh
 bun install
+bun run dev              # Start web (5173) + server (5050)
+bun run check-types      # Type-check all 6 workspace projects
+bun run qa:traceability  # Verify SRS Must requirements map to real tests
+bun run qa:unit          # Domain + Web unit/property tests
+bun run qa:infra:up      # Start test PostgreSQL (5433) + Redis (6380) via compose.test.yml
+bun run qa:harness       # Invariant, burst, fault-injection & schema-drift self-tests
+bun run qa:integration   # Real PostgreSQL + Redis + BullMQ integration tests
+bun run qa:concurrency   # 10x burst tests (including 500 bookings & 100 dispatcher approvals)
+bun run qa:e2e           # Real-stack Playwright E2E suite (workers: 1, retries: 0)
+bun run qa:mutations     # Automated M1..M12 safety mutation suite (12/12 caught)
+bun run qa:load          # Single-host Token Bucket, Async Queue & Sold-Out Cache benchmark
+bun run qa:report        # Generate packages/qa/reports/QA-REPORT.md
 ```
-
-Copy each application's `.env.example` to `.env` when present and configure database credentials before starting database-backed services.
-
-## Local development
-
-Start the selected web applications and backend services together:
-
-```sh
-bun run dev
-```
-
-The supervisor stops the other services when one exits. Native mobile applications run separately so you can choose a simulator or device. Open Kotlin applications in Android Studio.
-
-## Connections
-
-See each application's README and environment file for its local endpoint.
-
-Cross-language clients communicate over HTTP. Framework-specific clients such as tRPC are used only with compatible backends. Generated connection files identify the default backend; additional services retain their own paths and endpoints.

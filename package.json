@@ -47,6 +47,7 @@
     "qa:mutations": "bun run packages/qa/mutations/runner.ts",
     "qa:traceability": "bun run packages/qa/scripts/check-traceability.ts",
     "qa:report": "bun run packages/qa/scripts/generate-qa-report.ts",
+    "qa:load": "bun run packages/qa/scripts/load-benchmark.ts",
     "qa:all": "bun run qa:traceability && bun run qa:unit && bun run qa:integration && bun run qa:concurrency && bun run qa:e2e && bun run qa:report",
     "qa:flaky": "bun run qa:concurrency && bun run qa:e2e -- --repeat-each=5",
     "test": "bun run --filter @FrostSlot/domain test && bun run --filter web test && bun run --filter server test && bun run --filter @FrostSlot/api test"

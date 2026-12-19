@@ -16,6 +16,36 @@ import type {
   Truck,
   Zone,
 } from "@/types/cold-chain";
+import { getBrowserClientId } from "./client-identity";
+
+export interface RateLimitInfo {
+  limit: number;
+  remaining: number;
+}
+
+let rateLimitListener: ((info: RateLimitInfo) => void) | null = null;
+
+/** Registers a listener invoked whenever an API response carries `X-RateLimit-*` headers. */
+export function setRateLimitListener(listener: ((info: RateLimitInfo) => void) | null): void {
+  rateLimitListener = listener;
+}
+
+function notifyRateLimit(res: Response): void {
+  if (!rateLimitListener) return;
+  const limitRaw = res.headers.get("x-ratelimit-limit");
+  const remRaw = res.headers.get("x-ratelimit-remaining");
+  if (limitRaw !== null && remRaw !== null) {
+    const limit = Number(limitRaw);
+    const remaining = Number(remRaw);
+    if (Number.isFinite(limit) && Number.isFinite(remaining)) {
+      rateLimitListener({ limit, remaining });
+    }
+  }
+}
+
+function clientHeaders(clientIdOverride?: string): Record<string, string> {
+  return { "X-Client-Id": clientIdOverride ?? getBrowserClientId() };
+}
 
 const HUB_NAME_TO_CODE: Record<string, string> = {
   Dhaka: "DHK",
@@ -51,13 +81,17 @@ export async function fetchConsoleSnapshot(): Promise<ConsoleSnapshotPayload> {
   return (await res.json()) as ConsoleSnapshotPayload;
 }
 
-export async function postBookingApi(request: BookingRequest): Promise<BookingOutcome> {
+export async function postBookingApi(
+  request: BookingRequest,
+  options?: { clientIdOverride?: string },
+): Promise<BookingOutcome> {
   const res = await fetch("/api/bookings", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-Partner-Id": request.partnerId,
       "Idempotency-Key": request.idempotencyKey,
+      ...clientHeaders(options?.clientIdOverride),
     },
     body: JSON.stringify({
       originHub: toHubCode(request.originHub),
@@ -68,6 +102,7 @@ export async function postBookingApi(request: BookingRequest): Promise<BookingOu
       externalRef: `UI-${request.idempotencyKey}`,
     }),
   });
+  notifyRateLimit(res);
 
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const isReplay = res.headers.get("x-idempotent-replay") === "true";
@@ -92,7 +127,7 @@ export async function postBookingApi(request: BookingRequest): Promise<BookingOu
       kind: "BOOKED",
       httpStatus: 201,
       shipmentId: code,
-      message: `201 BOOKED — Shipment ${code} (${request.pallets} ${request.zone} pallets) allocated across ${summary}.`,
+      message: `201 BOOKED — Shipment ${code} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"}) allocated across ${summary}.`,
     };
   }
 
@@ -118,6 +153,36 @@ export async function postBookingApi(request: BookingRequest): Promise<BookingOu
     kind: "REJECTED",
     httpStatus: res.status,
     message: `${res.status} ${String(data.code ?? "INSUFFICIENT_CAPACITY")} — ${String(data.message ?? "Not enough compatible capacity.")}`,
+  };
+}
+
+export async function postBookingAsyncApi(
+  request: BookingRequest,
+  options?: { clientIdOverride?: string },
+): Promise<{ status: number; jobId?: string; message?: string }> {
+  const res = await fetch("/api/bookings/async", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Partner-Id": request.partnerId,
+      "Idempotency-Key": request.idempotencyKey,
+      ...clientHeaders(options?.clientIdOverride),
+    },
+    body: JSON.stringify({
+      originHub: toHubCode(request.originHub),
+      destinationHub: toHubCode(request.destinationHub),
+      zone: request.zone,
+      pallets: request.pallets,
+      deliverBy: request.spoilageDeadline,
+      externalRef: `UI-ASYNC-${request.idempotencyKey}`,
+    }),
+  });
+  notifyRateLimit(res);
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return {
+    status: res.status,
+    jobId: typeof data.jobId === "string" ? data.jobId : undefined,
+    message: typeof data.message === "string" ? data.message : undefined,
   };
 }
 
@@ -152,7 +217,7 @@ export async function postApprovePlanApi(input: {
 }): Promise<DecisionOutcome> {
   const res = await fetch(`/api/incidents/${input.incidentId}/approve`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...clientHeaders() },
     body: JSON.stringify({
       planId: input.planId,
       expectedVersion: input.expectedVersion,
@@ -160,6 +225,7 @@ export async function postApprovePlanApi(input: {
       confirmPartial: input.confirmPartial,
     }),
   });
+  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {
@@ -194,7 +260,7 @@ export async function postOverridePlanApi(input: {
 }): Promise<DecisionOutcome> {
   const res = await fetch(`/api/incidents/${input.incidentId}/override`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...clientHeaders() },
     body: JSON.stringify({
       planId: input.planId,
       expectedVersion: input.expectedVersion,
@@ -202,6 +268,7 @@ export async function postOverridePlanApi(input: {
       confirmPartial: input.confirmPartial,
     }),
   });
+  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {
@@ -234,12 +301,13 @@ export async function postPickupApi(input: {
 }): Promise<DecisionOutcome> {
   const res = await fetch(`/api/incidents/${input.incidentId}/pickup`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...clientHeaders() },
     body: JSON.stringify({
       expectedVersion: input.expectedVersion,
       actor: input.actor ?? "dock-lead",
     }),
   });
+  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {

@@ -1,15 +1,70 @@
 name: FrostSlot
 
+x-server-base: &server-base
+  image: frostslot-server:local
+  build:
+    context: .
+    dockerfile: apps/server/Dockerfile
+  environment:
+    - NODE_ENV=production
+    - PORT=5050
+    - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+    - DATABASE_URL=postgresql://postgres:postgres@pgbouncer:5432/FrostSlot
+    - REDIS_URL=redis://redis:6379
+    - DEMO_MODE=true
+    - PG_POOL_MAX=15
+    - BOOKING_CONCURRENCY_LIMIT=20
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "bun",
+        "-e",
+        "fetch('http://127.0.0.1:5050/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+      ]
+    interval: 3s
+    timeout: 3s
+    retries: 15
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    pgbouncer:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
+x-worker-base: &worker-base
+  image: frostslot-server:local
+  build:
+    context: .
+    dockerfile: apps/server/Dockerfile
+  environment:
+    - NODE_ENV=production
+    - DATABASE_URL=postgresql://postgres:postgres@pgbouncer:5432/FrostSlot
+    - REDIS_URL=redis://redis:6379
+    - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+  command: ["bun", "run", "dist/worker.mjs"]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    pgbouncer:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
 services:
   db:
     image: postgres:16-alpine
     container_name: FrostSlot-postgres
+    command: ["postgres", "-c", "max_connections=200"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-FrostSlot}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -19,11 +74,32 @@ services:
       retries: 15
     restart: unless-stopped
 
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    container_name: FrostSlot-pgbouncer
+    environment:
+      - DATABASE_URL=postgres://postgres:postgres@db:5432/FrostSlot
+      - POOL_MODE=transaction
+      - MAX_CLIENT_CONN=2000
+      - DEFAULT_POOL_SIZE=40
+      - AUTH_TYPE=scram-sha-256
+      - IGNORE_STARTUP_PARAMETERS=extra_float_digits
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U postgres || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
   redis:
     image: redis:7-alpine
     container_name: FrostSlot-redis
+    command: ["redis-server", "--maxclients", "10000"]
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -49,53 +125,39 @@ services:
         condition: service_healthy
     restart: "no"
 
-  server:
-    build:
-      context: .
-      dockerfile: apps/server/Dockerfile
+  server-1:
+    <<: *server-base
+
+  server-2:
+    <<: *server-base
+
+  server-3:
+    <<: *server-base
+
+  worker-1:
+    <<: *worker-base
+
+  worker-2:
+    <<: *worker-base
+
+  lb:
+    image: nginx:alpine
+    container_name: FrostSlot-lb
     ports:
-      - "5050:5050"
-    environment:
-      - NODE_ENV=production
-      - PORT=5050
-      - CORS_ORIGIN=http://localhost:5173
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/FrostSlot
-      - REDIS_URL=redis://redis:6379
-      - DEMO_MODE=true
-      - PG_POOL_MAX=25
-      - BOOKING_CONCURRENCY_LIMIT=20
+      - "${API_PORT:-5050}:5050"
+    volumes:
+      - ./docker/nginx-lb.conf:/etc/nginx/conf.d/default.conf:ro
     healthcheck:
-      test:
-        [
-          "CMD",
-          "bun",
-          "-e",
-          "fetch('http://127.0.0.1:5050/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-        ]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5050/api/health >/dev/null || exit 1"]
       interval: 3s
       timeout: 3s
       retries: 15
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
+      server-1:
         condition: service_healthy
-    restart: unless-stopped
-
-  worker:
-    build:
-      context: .
-      dockerfile: apps/server/Dockerfile
-    environment:
-      - NODE_ENV=production
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/FrostSlot
-      - REDIS_URL=redis://redis:6379
-      - CORS_ORIGIN=http://localhost:5173
-    command: ["bun", "run", "dist/worker.mjs"]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
+      server-2:
+        condition: service_healthy
+      server-3:
         condition: service_healthy
     restart: unless-stopped
 
@@ -106,14 +168,14 @@ services:
       args:
         VITE_SERVER_URL: http://localhost:5173
     ports:
-      - "5173:5173"
+      - "${WEB_PORT:-5173}:5173"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173/ >/dev/null || exit 1"]
       interval: 3s
       timeout: 3s
       retries: 15
     depends_on:
-      server:
+      lb:
         condition: service_healthy
     restart: unless-stopped
 

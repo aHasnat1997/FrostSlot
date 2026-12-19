@@ -14,12 +14,20 @@ export function createDbPool(
   connectionString = env.DATABASE_URL,
   max = env.PG_POOL_MAX,
 ): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     max,
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 5_000,
   });
+
+  // Prevent unhandled 'error' events from crashing API/worker processes when
+  // PostgreSQL restarts or terminates idle connections (e.g., SQLSTATE 57P01).
+  pool.on("error", (err) => {
+    console.error("[pg.Pool] idle client error:", err.message);
+  });
+
+  return pool;
 }
 
 /**

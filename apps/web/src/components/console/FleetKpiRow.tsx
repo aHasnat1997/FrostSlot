@@ -124,7 +124,7 @@ export function FleetKpiRow({
           <span className="text-[12px] leading-[16px] font-semibold text-muted-ink">
             Active incident
           </span>
-          {activeIncident ? (
+          {activeIncident && activeIncident.status !== "COMPLETED" ? (
             <span className="inline-flex items-center gap-1 text-[14px] font-semibold text-danger tabular-nums">
               <Timer className="size-4" aria-hidden="true" />
               <span>{formatClockTime(activeIncident.spoilageDeadline)}</span>
@@ -133,7 +133,23 @@ export function FleetKpiRow({
             <CheckCircle2 className="size-[18px] text-success" aria-hidden="true" />
           )}
         </div>
-        {activeIncident && countdown ? (
+        {activeIncident?.status === "COMPLETED" ? (
+          <>
+            <div className="flex items-baseline gap-2">
+              <span className="text-[18px] leading-[24px] font-semibold text-success">
+                Cargo rescued
+              </span>
+            </div>
+            <div className="flex items-center justify-between border-t border-line pt-2 text-[13px] text-muted-ink">
+              <span className="tabular-nums">
+                {activeIncident.truckId} · {activeIncident.zone.toLowerCase()} completed
+              </span>
+              <span className="text-[12px] font-semibold text-muted-ink tabular-nums">
+                Now {formatClockTime(now.toISOString())}
+              </span>
+            </div>
+          </>
+        ) : activeIncident && countdown ? (
           <>
             <div className="flex items-baseline gap-2">
               <span

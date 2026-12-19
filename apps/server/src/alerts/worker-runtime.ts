@@ -2,6 +2,11 @@ import { createDbPool, type Pool } from "@FrostSlot/db";
 import { Queue, Worker } from "bullmq";
 import Redis from "ioredis";
 
+import {
+  type AsyncBookingJobPayload,
+  processBookingJob,
+} from "../bookings/booking-executor";
+import { REALTIME_CHANNEL } from "../common/redis.service";
 import { type AlertJobPayload, processAlertJob } from "./alert-processor.service";
 import { OutboxRelay } from "./outbox-relay.service";
 import {
@@ -31,16 +36,21 @@ export class FrostSlotWorkerRuntime {
   private redisQueueConn: Redis | null = null;
   private redisWorkerConn: Redis | null = null;
   private redisRescueWorkerConn: Redis | null = null;
+  private redisBookingWorkerConn: Redis | null = null;
   private redisCacheConn: Redis | null = null;
   private alertQueue: Queue | null = null;
   private rescueQueue: Queue | null = null;
+  private bookingQueue: Queue | null = null;
   private dlq: Queue | null = null;
   private alertWorker: Worker<AlertJobPayload> | null = null;
   private rescueWorker: Worker<RescuePlanningJobPayload> | null = null;
+  private bookingWorker: Worker<AsyncBookingJobPayload> | null = null;
   private relay: OutboxRelay | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private activeRelay: Promise<number> | null = null;
   private stopped = true;
+  private readonly heartbeatKey = "frostslot:worker:heartbeat";
 
   constructor(options: WorkerRuntimeOptions) {
     this.pool = createDbPool(options.databaseUrl, 5);
@@ -72,6 +82,12 @@ export class FrostSlotWorkerRuntime {
     });
     this.redisRescueWorkerConn.on("error", () => {});
 
+    this.redisBookingWorkerConn = new Redis(this.redisUrl, {
+      maxRetriesPerRequest: null,
+      connectTimeout: 1_000,
+    });
+    this.redisBookingWorkerConn.on("error", () => {});
+
     this.redisCacheConn = new Redis(this.redisUrl, {
       maxRetriesPerRequest: 0,
       connectTimeout: 500,
@@ -86,9 +102,25 @@ export class FrostSlotWorkerRuntime {
     this.rescueQueue = new Queue("rescue-planning", {
       connection: this.redisQueueConn,
     });
+    this.bookingQueue = new Queue("booking-processing", {
+      connection: this.redisQueueConn,
+    });
     this.dlq = new Queue("dead-letter", {
       connection: this.redisQueueConn,
     });
+
+    const publishEvent = async (event: {
+      type: string;
+      clientId?: string;
+      payload?: Record<string, unknown>;
+    }) => {
+      if (this.stopped || this.redisCacheConn?.status !== "ready") return;
+      try {
+        await this.redisCacheConn.publish(REALTIME_CHANNEL, JSON.stringify(event));
+      } catch {
+        // Fail-open realtime broadcast.
+      }
+    };
 
     this.relay = new OutboxRelay({
       pool: this.pool,
@@ -101,7 +133,7 @@ export class FrostSlotWorkerRuntime {
     this.alertWorker = new Worker<AlertJobPayload>(
       "alert-processing",
       async (job) => {
-        return processAlertJob(job.data, {
+        const res = await processAlertJob(job.data, {
           pool: this.pool,
           clock: this.clock,
           onCompartmentFailed: async (laneCode, zone) => {
@@ -110,6 +142,8 @@ export class FrostSlotWorkerRuntime {
             }
           },
         });
+        await publishEvent({ type: "alert:processed", payload: { ...res } });
+        return res;
       },
       {
         connection: this.redisWorkerConn,
@@ -171,10 +205,15 @@ export class FrostSlotWorkerRuntime {
     this.rescueWorker = new Worker<RescuePlanningJobPayload>(
       "rescue-planning",
       async (job) => {
-        return processRescuePlanningJob(job.data, {
+        const res = await processRescuePlanningJob(job.data, {
           pool: this.pool,
           clock: this.clock,
         });
+        await publishEvent({
+          type: "rescue:planned",
+          payload: { incidentId: job.data.incidentId, ...res },
+        });
+        return res;
       },
       {
         connection: this.redisRescueWorkerConn,
@@ -185,6 +224,56 @@ export class FrostSlotWorkerRuntime {
     this.rescueWorker.on("failed", async (job, err) => {
       await recordDeadLetter("rescue-planning", job, err);
     });
+
+    this.bookingWorker = new Worker<AsyncBookingJobPayload>(
+      "booking-processing",
+      async (job) => {
+        const res = await processBookingJob(job.data, {
+          pool: this.pool,
+          clock: this.clock,
+        });
+        if (res.soldOut && this.redisCacheConn?.status === "ready") {
+          await this.redisCacheConn.set(`avail:${res.laneCode}:${res.zone}`, "0", "EX", 2).catch(() => {});
+        }
+        await publishEvent({
+          type: "booking:async_result",
+          clientId: res.clientId,
+          payload: {
+            jobId: job.id,
+            status: res.status,
+            replay: res.replay,
+            body: res.body,
+          },
+        });
+        return res;
+      },
+      {
+        connection: this.redisBookingWorkerConn,
+        concurrency: 20,
+      },
+    );
+    this.bookingWorker.on("error", () => {});
+    this.bookingWorker.on("failed", async (job, err) => {
+      await recordDeadLetter("booking-processing", job, err);
+    });
+
+    const writeHeartbeat = async () => {
+      if (this.stopped || this.redisCacheConn?.status !== "ready") return;
+      try {
+        await this.redisCacheConn.set(
+          this.heartbeatKey,
+          new Date().toISOString(),
+          "EX",
+          8,
+        );
+      } catch {
+        // Best-effort heartbeat; Redis outage is surfaced separately as DEGRADED.
+      }
+    };
+    await writeHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      void writeHeartbeat();
+    }, 3_000);
 
     // Run one immediate relay tick, then poll on interval.
     await this.relayOnce().catch(() => {});
@@ -207,6 +296,15 @@ export class FrostSlotWorkerRuntime {
     if (this.stopped) return;
     this.stopped = true;
 
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+
+    if (this.redisCacheConn?.status === "ready") {
+      await this.redisCacheConn.del(this.heartbeatKey).catch(() => {});
+    }
+
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
@@ -217,12 +315,15 @@ export class FrostSlotWorkerRuntime {
       this.activeRelay = null;
     }
 
+    await this.bookingWorker?.close().catch(() => {});
     await this.rescueWorker?.close().catch(() => {});
     await this.alertWorker?.close().catch(() => {});
+    await this.bookingQueue?.close().catch(() => {});
     await this.alertQueue?.close().catch(() => {});
     await this.rescueQueue?.close().catch(() => {});
     await this.dlq?.close().catch(() => {});
 
+    this.redisBookingWorkerConn?.disconnect();
     this.redisRescueWorkerConn?.disconnect();
     this.redisWorkerConn?.disconnect();
     this.redisQueueConn?.disconnect();

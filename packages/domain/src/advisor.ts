@@ -17,11 +17,13 @@ const advisorResponseSchema = z
   .strict();
 
 export interface PlanAdvisor {
+  readonly kind?: "RULES" | "LLM";
   rank(input: { plans: RescuePlanDraft[]; spoilageDeadline: Date }): Promise<unknown>;
 }
 
 /** Default local deterministic advisor requiring zero external API keys (`CON-04`). */
 export const LocalDeterministicAdvisor: PlanAdvisor = {
+  kind: "RULES",
   async rank({ plans }) {
     return { rankedPlanIds: plans.map((p) => p.planKey) };
   },
@@ -76,7 +78,7 @@ export async function applyAdvisorSafely(input: {
     const plan = byKey.get(id)!;
     reordered.push({
       ...plan,
-      advisor: "LLM",
+      advisor: advisor.kind ?? "LLM",
       explanation: parsed.data.explanations?.[id] ?? plan.explanation,
     });
   }

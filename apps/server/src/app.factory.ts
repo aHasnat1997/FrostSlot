@@ -4,6 +4,7 @@ import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 
 import { AppModule } from "./app.module";
+import { PgErrorFilter } from "./common/pg-error.filter";
 
 /**
  * Creates a configured NestJS application instance with FrostSlot CORS headers.
@@ -14,10 +15,19 @@ export async function createApp(options?: { logger?: false }): Promise<INestAppl
     logger: options?.logger === false ? false : undefined,
   });
 
+  app.useGlobalFilters(new PgErrorFilter());
+
   app.enableCors({
     origin: env.CORS_ORIGIN,
     methods: ["GET", "POST", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Idempotency-Key", "X-Partner-Id"],
+    allowedHeaders: ["Content-Type", "Idempotency-Key", "X-Partner-Id", "X-Client-Id"],
+    exposedHeaders: [
+      "X-RateLimit-Limit",
+      "X-RateLimit-Remaining",
+      "X-RateLimit-Refill-Seconds",
+      "Retry-After",
+      "X-Idempotent-Replay",
+    ],
   });
 
   return app;

@@ -46,4 +46,33 @@ export class BookingsController {
       throw err;
     }
   }
+
+  /**
+   * Queued peak-traffic booking endpoint (`202 Accepted` -> BullMQ
+   * `booking-processing` -> atomic PostgreSQL tx -> Socket.IO result push).
+   */
+  @Post("async")
+  @HttpCode(202)
+  async enqueueBookingAsync(
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers("x-partner-id") partnerId: string | undefined,
+    @Headers("x-client-id") clientId: string | undefined,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    try {
+      return await this.bookingsService.enqueueBookingAsync({
+        idempotencyKey,
+        partnerHeader: partnerId,
+        clientId,
+        body,
+      });
+    } catch (err) {
+      if (err instanceof HttpException && err.getStatus() === HttpStatus.TOO_MANY_REQUESTS) {
+        const payload = err.getResponse() as { retryAfter?: number };
+        res.setHeader("Retry-After", String(payload?.retryAfter ?? 1));
+      }
+      throw err;
+    }
+  }
 }

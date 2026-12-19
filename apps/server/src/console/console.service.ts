@@ -5,6 +5,7 @@ import Redis from "ioredis";
 
 import { ClockService } from "../common/clock.service";
 import { DatabaseService } from "../common/database.service";
+import { assertPositiveBigIntId } from "../common/validation";
 
 interface TruckRow {
   trip_id: string;
@@ -38,12 +39,6 @@ function strategyLabelOf(strategy: string): string {
   }
 }
 
-function formatHHMM(date: Date): string {
-  const h = String(date.getHours()).padStart(2, "0");
-  const m = String(date.getMinutes()).padStart(2, "0");
-  return `${h}:${m}`;
-}
-
 function formatAuditSummary(
   action: string,
   details: Record<string, unknown> | null,
@@ -51,6 +46,21 @@ function formatAuditSummary(
 ): string {
   const d = details ?? {};
   switch (action) {
+    case "BOOKING_CREATED": {
+      const allocs = Array.isArray(d.allocations)
+        ? (d.allocations as Array<{ truckCode?: string; pallets?: number }>)
+            .map((a) => `${a.truckCode ?? "?"} (+${a.pallets ?? 0})`)
+            .join(", ")
+        : "";
+      const count = Number(d.pallets ?? 0);
+      return `Booked ${String(d.shipmentCode ?? "")} (${count} ${String(d.zone ?? "")} ${count === 1 ? "pallet" : "pallets"})${allocs ? ` on ${allocs}` : ""}.`;
+    }
+    case "INCIDENT_OPENED":
+      return `Incident #${incidentId ?? "?"} opened (${String(d.kind ?? "COOLING_FAILURE")} on ${String(d.zone ?? "compartment")}).`;
+    case "PLANS_GENERATED":
+      return `Generated ${String(d.planCount ?? 0)} rescue plan(s) for incident #${incidentId ?? "?"} (${String(d.advisor ?? "RULES")}).`;
+    case "NO_CAPACITY":
+      return `No rescue capacity available for incident #${incidentId ?? "?"}; affected cargo marked stranded.`;
     case "RESCUE_APPROVED":
       return `Approved ${String(d.strategy ?? "plan")} for incident #${incidentId ?? "?"} (${String(d.palletsPlaced ?? 0)} placed, ${String(d.palletsStranded ?? 0)} stranded).`;
     case "RESCUE_OVERRIDDEN":
@@ -163,7 +173,13 @@ export class ConsoleService {
     let redisStatus: "HEALTHY" | "DEGRADED" = "DEGRADED";
     let redisLatencyMs = 0;
     let redisDetail = "Redis unreachable (fail-open active)";
-    const queueNames = ["alert-processing", "rescue-planning", "dead-letter"] as const;
+    let workerHeartbeat: string | null = null;
+    const queueNames = [
+      "alert-processing",
+      "rescue-planning",
+      "booking-processing",
+      "dead-letter",
+    ] as const;
     const queueCounts = new Map<
       (typeof queueNames)[number],
       { waiting: number; active: number; completed: number; failed: number }
@@ -184,6 +200,7 @@ export class ConsoleService {
     try {
       await pingConn.connect();
       await pingConn.ping();
+      workerHeartbeat = await pingConn.get("frostslot:worker:heartbeat");
       redisStatus = "HEALTHY";
       redisLatencyMs = Date.now() - start;
       redisDetail = "Connected (rate limit & sold-out cache active)";
@@ -219,9 +236,11 @@ export class ConsoleService {
       redisStatus,
       redisLatencyMs,
       redisDetail,
+      workerAlive: Boolean(workerHeartbeat),
       queues: [
         { name: "alert-processing" as const, ...queueCounts.get("alert-processing")! },
         { name: "rescue-planning" as const, ...queueCounts.get("rescue-planning")! },
+        { name: "booking-processing" as const, ...queueCounts.get("booking-processing")! },
         { name: "outbox-relay" as const, waiting: pendingOutbox, active: 0, completed: 0, failed: 0 },
         { name: "dead-letter" as const, ...queueCounts.get("dead-letter")! },
       ],
@@ -423,7 +442,7 @@ export class ConsoleService {
         strategyLabel: strategyLabelOf(p.strategy),
         status: p.status,
         moves: movesByPlan.get(p.id) ?? [],
-        transferDoneBy: formatHHMM(new Date(p.done_by)),
+        transferDoneBy: new Date(p.done_by).toISOString(),
         spareSlotsLeft: Number(p.spare_slots),
         isFullRescue: Boolean(p.full_rescue),
         strandedPallets: Number(p.pallets_stranded),
@@ -533,9 +552,19 @@ export class ConsoleService {
         {
           id: "worker",
           name: "Planner Worker",
-          status: redisInfo.redisStatus === "HEALTHY" ? ("HEALTHY" as const) : ("DEGRADED" as const),
+          status:
+            redisInfo.redisStatus !== "HEALTHY"
+              ? ("DEGRADED" as const)
+              : redisInfo.workerAlive
+                ? ("HEALTHY" as const)
+                : ("DOWN" as const),
           latencyMs: redisInfo.redisLatencyMs,
-          detail: `${pendingOutbox} outbox event(s) pending`,
+          detail:
+            redisInfo.redisStatus !== "HEALTHY"
+              ? `Redis unreachable; ${pendingOutbox} outbox event(s) queued in PostgreSQL`
+              : redisInfo.workerAlive
+                ? `Active (${pendingOutbox} outbox event(s) pending)`
+                : `Worker heartbeat missing — planner worker offline (${pendingOutbox} outbox pending)`,
         },
       ],
       queues: redisInfo.queues,
@@ -550,6 +579,7 @@ export class ConsoleService {
   }
 
   async requestReplan(incidentId: string) {
+    const validIncidentId = assertPositiveBigIntId(incidentId, "incidentId");
     const incRes = await this.db.pool.query<{
       id: string;
       trip_compartment_id: string;
@@ -560,7 +590,7 @@ export class ConsoleService {
       `SELECT id::text AS id, trip_compartment_id::text AS trip_compartment_id, kind, status, spoilage_deadline
        FROM incident
        WHERE id = $1::bigint`,
-      [incidentId],
+      [validIncidentId],
     );
     if (incRes.rows.length === 0) {
       throw new NotFoundException({ code: "INCIDENT_NOT_FOUND", message: `Incident ${incidentId} not found` });
@@ -583,6 +613,7 @@ export class ConsoleService {
   }
 
   async retryFailedJob(failureId: string) {
+    const validFailureId = assertPositiveBigIntId(failureId, "jobFailureId");
     const res = await this.db.pool.query<{
       id: string;
       queue: string;
@@ -592,7 +623,7 @@ export class ConsoleService {
       `SELECT id::text AS id, queue, job_id, payload
        FROM job_failure
        WHERE id = $1::bigint`,
-      [failureId],
+      [validFailureId],
     );
     if (res.rows.length === 0) {
       throw new NotFoundException({ code: "JOB_FAILURE_NOT_FOUND", message: `Job failure ${failureId} not found` });

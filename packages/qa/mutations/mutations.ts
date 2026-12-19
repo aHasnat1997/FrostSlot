@@ -153,8 +153,8 @@ export const MUTATIONS: MutationSpec[] = [
     edits: [
       {
         file: "apps/server/src/bookings/bookings.service.ts",
-        target: "    const cachedAvail = await this.redis.getAvailability(laneCode, data.zone);\n    if (cachedAvail === \"0\") {",
-        replacement: "    const cachedAvail = await this.redis.getAvailability(laneCode, data.zone);\n    if (cachedAvail !== null && Number(cachedAvail) >= data.pallets) {\n      return { status: 201, replay: false, body: { id: \"fake\", code: \"SHP-CACHE\", pallets: data.pallets, zone: data.zone, status: \"BOOKED\", allocations: [] } };\n    }\n    if (cachedAvail === \"0\") {",
+        target: "    // 4. Sold-out early rejection via Redis (`FR-TRF-02`). NEVER grants capacity.\n    const cachedAvail = await this.redis.getAvailability(laneCode, data.zone);\n    if (cachedAvail === \"0\") {",
+        replacement: "    // 4. Sold-out early rejection via Redis (`FR-TRF-02`). NEVER grants capacity.\n    const cachedAvail = await this.redis.getAvailability(laneCode, data.zone);\n    if (cachedAvail !== null && Number(cachedAvail) >= data.pallets) {\n      return { status: 201, replay: false, body: { id: \"fake\", code: \"SHP-CACHE\", pallets: data.pallets, zone: data.zone, status: \"BOOKED\", allocations: [] } };\n    }\n    if (cachedAvail === \"0\") {",
       },
     ],
     cwd: "apps/server",

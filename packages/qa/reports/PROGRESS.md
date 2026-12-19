@@ -164,3 +164,59 @@
     - `TC-CON-01 x10`: `p50Max=432.47ms`, `p95Max=517.04ms`, `maxLatency=521.63ms`, `observedMaxInFlight=500`.
     - `TC-PLN-PERF-01` (`packages/qa/reports/perf.json`): `runs=50`, `p50Ms=78.18ms`, `p95Ms=103.66ms`, `maxMs=106.38ms`.
   - `git-log.md` verified untouched. No `git add`/`git commit` executed.
+
+## Independent QA Defects (D1–D7, D9 Docs) & Recruiter Browser UX Fixes (Complete)
+
+- **D1 (Blocking — Dispatcher Pool Self-Deadlock):** Moved `BoundedSemaphore` to `apps/server/src/common/semaphore.ts`, wrapped `DispatcherService.approvePlan` / `overridePlan` / `completePickup` in the semaphore, and changed `writeConflictAudit(client, params)` to reuse the already-acquired `PoolClient` after `ROLLBACK` instead of checking out a second connection. Added `TC-CON-14` (`100` concurrent approvals, `4x PG_POOL_MAX`): **`p50=41.78ms`, `p95=58.08ms`, `max=59.75ms`, `1x200`, `99x409`, `0x5xx`, `102` contiguous audit rows** (down from ~5,050ms / 500s).
+- **D2 (Malformed IDs → 500):** Added `assertPositiveBigIntId` in `apps/server/src/common/validation.ts` and validated route/body bigint IDs in `AlertsService`, `DispatcherService`, and `ConsoleService`. Verified `GET /api/incidents/not-a-number` and `POST /api/incidents/abc/approve` return **`400 INVALID_ID`**.
+- **D3 (PostgreSQL Stop Crashes API/Worker):** Added `pool.on("error", ...)` in `packages/db/src/index.ts` and global `PgErrorFilter` in `apps/server/src/app.factory.ts` (`57P01`/`57P02`/`57P03`/`08xxx` → `503 DB_UNAVAILABLE`, `22P02` → `400 INVALID_ID`).
+- **D4 (Dead Worker Reported HEALTHY):** Added Redis heartbeat `frostslot:worker:heartbeat` (`EX 8`, refreshed every `3s`, deleted on `stop()`) in `worker-runtime.ts`. `ConsoleService` now reports `HEALTHY` / `DOWN` / `DEGRADED` accurately.
+- **D5 (Audit Completeness):** Added transactional `audit_event` rows for `BOOKING_CREATED`, `INCIDENT_OPENED`, `PLANS_GENERATED`, and `NO_CAPACITY` with summaries in `ConsoleService` and labels in `AuditTrailPanel`. Updated integration/concurrency sequence assertions accordingly.
+- **D6 (Honest Advisor Label & Deduped Plans):** Added `kind: "RULES"` on `LocalDeterministicAdvisor` so local runs honestly record `advisor: "RULES"`; deduplicated candidate plans in `planner.ts` by per-truck aggregate totals (eliminating duplicate `Fewest Trucks === Balanced` cards) and added strategy-differentiated scoring.
+- **D7 & Recruiter Browser UX:**
+  - Updated `DEMO_PARTNERS` to `PARTNER-A..PARTNER-E` with `<datalist>` autocomplete and added a `Close` button on booked banners in `BookingDrawer`.
+  - Added `simulatedOutage` and `lastDemoSummary` in `useConsoleStore` so `Outage` pauses polling and sticks until `Restore API`; synced `selectedPlanId` to winning `approvedPlanId`; added guidance when `Competing Approval` lacks an open incident; added `Reset demo` confirmation feedback.
+  - Updated `header.tsx` badge to dynamically reflect outage, offline/degraded service, `NO_CAPACITY`, open incidents, or `All systems operational`.
+  - Updated `DemoToolsBar.tsx` to show `Ready` / `Outage` / `Pass` dynamically and compute live capacity totals from `metrics`.
+  - Returned ISO `done_by` from `ConsoleService` and formatted in browser-local time inside `IncidentRescuePanel`; replaced ticking countdown with `Rescued` pill when `COMPLETED`; explained `Test Override After Pickup (409)` and added `NO_CAPACITY` next-step guidance.
+- **Docs & Hygiene:** Rewrote `README.md` (single Docker command + 2-minute walkthrough + `DEMO_MODE` note, removed template boilerplate); added `playwright-report/` and `test-results/` to `.gitignore`; added `TC-CON-14` to `docs/TEST-PLAN.md`.
+- **Full Verification Results:**
+  - `bun run qa:traceability`: **`TRACEABILITY PASS`** (`29` Must requirements, `80` test IDs)
+  - `CI=true NX_DAEMON=false bun run check-types`: **`6/6` projects passed (`4.8s`)**
+  - `server build` (`1018ms`) & `web build` (`278ms`): both succeeded
+  - `bun run qa:unit`: `@FrostSlot/domain` **`14 passed (14)`**, `web` **`12 passed (12)`**
+  - `bun run qa:harness`: **`19 passed (19)` (`9.69s`)**
+  - `bun run qa:integration`: **`42 passed (42)` (`20.33s`)**
+  - `bun run qa:concurrency`: **`12 passed (12)` (`19.86s`)**, incl. `TC-CON-14` (`100` managers: `p50=41.78ms`, `p95=58.08ms`, `max=59.75ms`, `0x5xx`)
+  - `bun run qa:e2e`: **`13 passed (21.4s)`** (`workers: 1`, `retries: 0`)
+  - `bun run qa:mutations`: **`12/12 CAUGHT` (`17s`)**
+  - `bun run qa:report`: regenerated `packages/qa/reports/QA-REPORT.md`
+  - Fresh `docker compose down -v && docker compose up --build -d --wait`: **all 6 services (`db`, `redis`, `migrate`, `server`, `worker`, `web`) built & healthy in `1m 22s`**; `5050 /api/health` -> `200`, `5173 /api/health` -> `200`, `trucks: 6`, `worker:HEALTHY (Active (0 outbox event(s) pending))`, `/api/incidents/not-a-number` -> `400 INVALID_ID`; torn down cleanly via `docker compose down -v`.
+
+## Real-Time Socket.IO, Token Bucket, Async BullMQ Queue & Multi-Replica Scaling (Complete)
+
+- **Zero HTTP Polling + Socket.IO Push:**
+  - Replaced all frontend `setInterval` polling with `Socket.IO` (`/socket.io`) backed by `@socket.io/redis-adapter` and Redis Pub/Sub (`frostslot:realtime:events`), coalesced broadcasts (`50 ms` debounce), and per-client rooms (`client:${clientId}`) for async booking results.
+- **Atomic Redis Lua Token Bucket:**
+  - Implemented `TOKEN_BUCKET_LUA` keyed by `X-Client-Id` (`max = 10`, `cost = 1`, refill `+1 / 10 s`, strictly capped at `10`, fail-open when Redis is unavailable). Exposes `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Refill-Seconds`, and `Retry-After` on `429`.
+- **BullMQ Async Peak Booking Queue:**
+  - Added `POST /api/bookings/async` (`202 Accepted`, deterministic `jobId: bkg-${partner}-${idempotencyKey}`) backed by `booking-processing` worker (`concurrency: 20`), reusing atomic `ORDER BY tc.id FOR UPDATE OF tc` PostgreSQL locking while keeping synchronous `POST /api/bookings` intact.
+- **Multi-Replica Docker Compose (`docker-compose.yml`):**
+  - Added shared image tag `frostslot-server:local`, PgBouncer transaction pool (`edoburu/pgbouncer:latest`, `AUTH_TYPE=scram-sha-256`), Nginx LB (`ip_hash`, `server-1..3:5050`), `worker-1..2`, `redis:7` (`--maxclients 10000`), and overridable host port/CORS env vars preserving defaults (`5432`, `6379`, `5050`, `5173`, `http://localhost:5173`).
+- **Verification Results (Real Infrastructure):**
+  - `bun run qa:traceability`: **`TRACEABILITY PASS`** (`29` SRS Must requirements, `83` test IDs).
+  - `CI=true NX_DAEMON=false bun run check-types`: **`6/6` projects passed (`5.1s`)**.
+  - `bun run --filter server build` (`986ms`) & `bun run --filter web build` (`273ms`): both succeeded.
+  - `bun run qa:unit`: `@FrostSlot/domain` **`14 passed (14)`**, `web` **`12 passed (12)`**.
+  - `bun run qa:integration`: **`45 passed (45)`** (`7` files, `29.32s`), incl. `TC-TB-01`, `TC-ASYNC-01`, `TC-RT-01`, `TC-PLN-PERF-01` (`p50=78.07ms`, `p95=103.36ms`, `max=105.78ms`).
+  - `bun run qa:concurrency`: **`12 passed (12)`** (`19.86s`), incl. `TC-CON-01 x10` (`p50Max=266.96ms`, `p95Max=318.37ms`, `max=321.46ms`, `observedMaxInFlight=500`) and `TC-CON-14` (`100` concurrent approvals: `p50=38.30ms`, `p95=55.88ms`, `max=57.19ms`, `1x200`, `99x409`, `0x5xx`).
+  - `bun run qa:e2e`: **`13 passed (15.5s)`** (`workers: 1`, `retries: 0`, Socket.IO push & zero polling).
+  - `bun run qa:mutations`: **`12/12 CAUGHT` (`17s`)** after anchoring `M9` in `packages/qa/mutations/mutations.ts` to `createBooking`'s unique comment (avoiding match against `enqueueBookingAsync`).
+  - `bun run qa:load` (`packages/qa/reports/load-bench.json`, separate `dist/*.mjs` API + worker processes on port `5056`):
+    - Token Bucket shedding (`GET /api/trucks`, `2,000` reqs, `c=100`): **`14,353.3 RPS`**, `p50 4.44ms`, `p95 26.3ms`, `p99 43.78ms`, `10x200`, `1,990x429`, `0x5xx`.
+    - Async BullMQ queue (`POST /api/bookings/async`, `500` reqs -> `10` slots, `c=100`): **`3,013.6 RPS`**, `p50 17.65ms`, `p95 80.43ms`, `p99 82.6ms`, `211x202`, `289x409`, `workerDrainMs 52.67ms`, `persistedShipments 10`, `reservedPallets 10`, `oversold false`, invariants passed.
+    - Sold-out cache fast-path (`POST /api/bookings`, `1,000` reqs, `c=100`): **`4,556.3 RPS`**, `p50 20.71ms`, `p95 29.93ms`, `p99 38.56ms`, `1,000x409`, `0x5xx`.
+  - Multi-replica Compose smoke test (`POSTGRES_PORT=15432 REDIS_PORT=16379 API_PORT=15050 WEB_PORT=15173 CORS_ORIGIN=http://localhost:15173 docker compose up -d --wait`): all **11 services** (`db`, `pgbouncer`, `redis`, `migrate`, `server-1..3`, `worker-1..2`, `lb`, `web`) healthy in **`28.6s`**; LB & Web `/api/health` -> `200 { status: "ok", db: "ok" }`; `/api/console/snapshot` -> `6` trucks, `worker: HEALTHY`, `booking-processing` queue listed; Token Bucket -> `10x200` (`remaining 9..0`), 11th `429` (`Retry-After: 10`); Socket.IO handshake through Web Nginx -> LB -> `200` with `sid`; `POST /api/bookings/async` (`DHK -> CTG`) -> `202 QUEUED`, persisted by `worker-1/2` via PgBouncer as `SHP-2000 | COMPOSE-SMOKE-EXT-1 | BOOKED`. Torn down cleanly via `docker compose down -v`.
+- **Docs & Reports:**
+  - Created `docs/SCALING-1M.md`, updated `README.md` & `AGENTS.md`, regenerated `packages/qa/reports/QA-REPORT.md` via `bun run qa:report`.
+  - `git-log.md` remained untouched; no `git add` or `git commit` run.
