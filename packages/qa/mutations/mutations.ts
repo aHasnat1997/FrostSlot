@@ -203,4 +203,18 @@ export const MUTATIONS: MutationSpec[] = [
     command: ["bun", "run", "vitest", "run", "src/__tests__/planner.test.ts", "-t", "TC-PLN-ADV-01"],
     expectedCatchers: ["TC-PLN-ADV-01"],
   },
+  {
+    id: "M13",
+    name: "Advisor output trusted without validation",
+    edits: [
+      {
+        file: "packages/domain/src/advisor.ts",
+        target: "  const parsed = advisorResponseSchema.safeParse(raw);",
+        replacement: "  if (raw && typeof raw === \"object\" && Array.isArray((raw as { rankedPlanIds?: unknown[] }).rankedPlanIds)) {\n    return (raw as { rankedPlanIds: string[] }).rankedPlanIds.map((id, i) => ({ ...(plans[i] ?? plans[0]!), planKey: id, advisor: \"LLM\" as const }));\n  }\n  const parsed = advisorResponseSchema.safeParse(raw);",
+      },
+    ],
+    cwd: "apps/server",
+    command: ["bun", "run", "vitest", "run", "src/__tests__/unit/langchain-advisor.test.ts"],
+    expectedCatchers: ["LangChainAdvisor safety boundary (A6)"],
+  },
 ];

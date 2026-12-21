@@ -1,10 +1,10 @@
 {
-  "total": 12,
-  "caught": 12,
+  "total": 13,
+  "caught": 13,
   "survived": 0,
   "errors": 0,
   "passed": true,
-  "measuredAt": "2026-12-19T10:20:35.336Z",
+  "measuredAt": "2026-12-21T08:33:07.243Z",
   "results": [
     {
       "id": "M1",
@@ -14,7 +14,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1435
+      "durationMs": 1833
     },
     {
       "id": "M2",
@@ -24,7 +24,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1581
+      "durationMs": 2120
     },
     {
       "id": "M3",
@@ -34,7 +34,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1170
+      "durationMs": 1605
     },
     {
       "id": "M4",
@@ -45,7 +45,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1493
+      "durationMs": 2041
     },
     {
       "id": "M5",
@@ -55,7 +55,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1364
+      "durationMs": 1689
     },
     {
       "id": "M6",
@@ -65,7 +65,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 4656
+      "durationMs": 3904
     },
     {
       "id": "M7",
@@ -76,7 +76,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1170
+      "durationMs": 1534
     },
     {
       "id": "M8",
@@ -86,7 +86,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 392
+      "durationMs": 421
     },
     {
       "id": "M9",
@@ -96,7 +96,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1174
+      "durationMs": 1634
     },
     {
       "id": "M10",
@@ -106,7 +106,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1301
+      "durationMs": 1884
     },
     {
       "id": "M11",
@@ -116,7 +116,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1171
+      "durationMs": 1676
     },
     {
       "id": "M12",
@@ -126,7 +126,17 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 339
+      "durationMs": 500
+    },
+    {
+      "id": "M13",
+      "name": "Advisor output trusted without validation",
+      "expectedCatchers": [
+        "LangChainAdvisor safety boundary (A6)"
+      ],
+      "status": "CAUGHT",
+      "exitCode": 1,
+      "durationMs": 653
     }
   ]
 }
