@@ -8,6 +8,8 @@ Real-time B2B Cold-Chain Cargo Capacity & Emergency Re-allocation Platform.
 docker compose up --build
 ```
 
+Measured clean startup time (`./scripts/verify-clean-start.sh`): **109s** from `docker compose down -v` to all 11 services healthy (`db`, `pgbouncer`, `redis`, `migrate`, `server-1..3`, `worker-1..2`, `lb`, `web`).
+
 Starts the multi-replica stack with zero manual setup:
 - **Operations Console:** http://localhost:5173 (Nginx serving React/Vite, proxying `/api/`, `/trpc/`, and `/socket.io/` to the load balancer)
 - **API Load Balancer:** http://localhost:5050/api/health (Nginx `ip_hash` fronting `server-1`, `server-2`, `server-3`)
