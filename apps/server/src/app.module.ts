@@ -5,7 +5,6 @@ import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 import { BookingsModule } from "./bookings/bookings.module";
 import { CommonModule } from "./common/common.module";
-import { TokenBucketMiddleware } from "./common/token-bucket.middleware";
 import { ConsoleModule } from "./console/console.module";
 import { HealthController } from "./health.controller";
 import { RealtimeModule } from "./realtime/realtime.module";
@@ -29,6 +28,6 @@ import { TrpcModule } from "./trpc/trpc.module";
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(InFlightMiddleware, TokenBucketMiddleware).forRoutes("*");
+    consumer.apply(InFlightMiddleware).forRoutes("*");
   }
 }

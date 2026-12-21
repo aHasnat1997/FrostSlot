@@ -18,31 +18,6 @@ import type {
 } from "@/types/cold-chain";
 import { getBrowserClientId } from "./client-identity";
 
-export interface RateLimitInfo {
-  limit: number;
-  remaining: number;
-}
-
-let rateLimitListener: ((info: RateLimitInfo) => void) | null = null;
-
-/** Registers a listener invoked whenever an API response carries `X-RateLimit-*` headers. */
-export function setRateLimitListener(listener: ((info: RateLimitInfo) => void) | null): void {
-  rateLimitListener = listener;
-}
-
-function notifyRateLimit(res: Response): void {
-  if (!rateLimitListener) return;
-  const limitRaw = res.headers.get("x-ratelimit-limit");
-  const remRaw = res.headers.get("x-ratelimit-remaining");
-  if (limitRaw !== null && remRaw !== null) {
-    const limit = Number(limitRaw);
-    const remaining = Number(remRaw);
-    if (Number.isFinite(limit) && Number.isFinite(remaining)) {
-      rateLimitListener({ limit, remaining });
-    }
-  }
-}
-
 function clientHeaders(clientIdOverride?: string): Record<string, string> {
   return { "X-Client-Id": clientIdOverride ?? getBrowserClientId() };
 }
@@ -102,7 +77,6 @@ export async function postBookingApi(
       externalRef: `UI-${request.idempotencyKey}`,
     }),
   });
-  notifyRateLimit(res);
 
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const isReplay = res.headers.get("x-idempotent-replay") === "true";
@@ -177,7 +151,6 @@ export async function postBookingAsyncApi(
       externalRef: `UI-ASYNC-${request.idempotencyKey}`,
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   return {
     status: res.status,
@@ -225,7 +198,6 @@ export async function postApprovePlanApi(input: {
       confirmPartial: input.confirmPartial,
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {
@@ -268,7 +240,6 @@ export async function postOverridePlanApi(input: {
       confirmPartial: input.confirmPartial,
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {
@@ -307,7 +278,6 @@ export async function postPickupApi(input: {
       actor: input.actor ?? "dock-lead",
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {

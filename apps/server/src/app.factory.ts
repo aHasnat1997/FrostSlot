@@ -23,9 +23,6 @@ export async function createApp(options?: { logger?: false }): Promise<INestAppl
     methods: ["GET", "POST", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Idempotency-Key", "X-Partner-Id", "X-Client-Id"],
     exposedHeaders: [
-      "X-RateLimit-Limit",
-      "X-RateLimit-Remaining",
-      "X-RateLimit-Refill-Seconds",
       "Retry-After",
       "X-Idempotent-Replay",
     ],

@@ -20,10 +20,9 @@ export const OPENAPI_SPEC = {
       "- **Single winning dispatcher decision.** Competing approvals/overrides serialize on the incident row lock; exactly one wins and every loser receives a clean `409 Conflict` with contiguous `audit_seq`.",
       "- **No authentication & no paid AI keys.** Intentionally open prototype; `/api/test/*` routes return `404` when `DEMO_MODE !== 'true'`.",
       "",
-      "### Per-Browser Token Bucket (`X-Client-Id`)",
-      "- Optional header `X-Client-Id` enforces an atomic Redis Lua token bucket (**10 tokens max**, **1 token/request**, **+1 refill every 10 s**, strictly capped at `10`, fail-open when Redis is down).",
-      "- Responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Refill-Seconds`. Exhausted buckets return `429 RATE_LIMITED` with `Retry-After`.",
-      "- `/api/health`, `/api/test/*`, and `/api-docs*` bypass the bucket.",
+      "### Per-Partner Rate Limiting (`FR-TRF-01`)",
+      "- Fixed 1-second Redis window rate limiting per partner (`rl:{partner}:{epochSec}`), failing open when Redis is unreachable so PostgreSQL remains authoritative.",
+      "- Requests exceeding a partner's `rate_limit_per_sec` return `429 RATE_LIMITED` with `Retry-After`.",
       "",
       "### Real-Time Push (Socket.IO)",
       "- Connect to `/socket.io` (with optional `auth: { clientId }`).",
@@ -92,7 +91,7 @@ export const OPENAPI_SPEC = {
         name: "X-Client-Id",
         in: "header",
         required: false,
-        description: "Optional browser/client identifier for the atomic Redis Lua Token Bucket (10 max, +1 / 10 s).",
+        description: "Optional browser/client identifier for Socket.IO async booking result rooms.",
         schema: { type: "string", minLength: 1, example: "browser-demo-client" },
       },
       IncidentIdParam: {
@@ -114,18 +113,6 @@ export const OPENAPI_SPEC = {
       XIdempotentReplay: {
         description: "Set to `true` when returning a stored response for a previously processed `(partner, Idempotency-Key)`.",
         schema: { type: "string", enum: ["true"] },
-      },
-      XRateLimitLimit: {
-        description: "Maximum token bucket capacity per browser client (`10`).",
-        schema: { type: "integer", example: 10 },
-      },
-      XRateLimitRemaining: {
-        description: "Remaining tokens after this request (`0..10`).",
-        schema: { type: "integer", example: 9 },
-      },
-      XRateLimitRefillSeconds: {
-        description: "Seconds required to refill `+1` token (`10`).",
-        schema: { type: "integer", example: 10 },
       },
       RetryAfter: {
         description: "Seconds to wait before retrying when rate-limited (`429`).",
@@ -504,8 +491,8 @@ export const OPENAPI_SPEC = {
         type: "object",
         properties: {
           code: { type: "string", example: "RATE_LIMITED" },
-          message: { type: "string", example: "Token bucket empty (10 max, +1 token every 10s). Retry after 10s." },
-          retryAfter: { type: "integer", example: 10 },
+          message: { type: "string", example: "Rate limit exceeded for partner PARTNER-A" },
+          retryAfter: { type: "integer", example: 1 },
           limit: { type: "integer", example: 10 },
           remaining: { type: "integer", example: 0 },
         },
@@ -532,7 +519,7 @@ export const OPENAPI_SPEC = {
       get: {
         tags: ["Health & Console"],
         summary: "Health check (API + PostgreSQL)",
-        description: "Executes `SELECT 1` against PostgreSQL. Bypasses the Token Bucket.",
+        description: "Verifies PostgreSQL connectivity.",
         operationId: "getHealth",
         responses: {
           "200": {
@@ -560,11 +547,6 @@ export const OPENAPI_SPEC = {
         responses: {
           "200": {
             description: "Fleet truck list.",
-            headers: {
-              "X-RateLimit-Limit": { $ref: "#/components/headers/XRateLimitLimit" },
-              "X-RateLimit-Remaining": { $ref: "#/components/headers/XRateLimitRemaining" },
-              "X-RateLimit-Refill-Seconds": { $ref: "#/components/headers/XRateLimitRefillSeconds" },
-            },
             content: {
               "application/json": {
                 schema: { type: "array", items: { $ref: "#/components/schemas/TruckSummary" } },
@@ -589,11 +571,6 @@ export const OPENAPI_SPEC = {
         responses: {
           "200": {
             description: "Current console snapshot.",
-            headers: {
-              "X-RateLimit-Limit": { $ref: "#/components/headers/XRateLimitLimit" },
-              "X-RateLimit-Remaining": { $ref: "#/components/headers/XRateLimitRemaining" },
-              "X-RateLimit-Refill-Seconds": { $ref: "#/components/headers/XRateLimitRefillSeconds" },
-            },
             content: {
               "application/json": { schema: { $ref: "#/components/schemas/ConsoleSnapshot" } },
             },
@@ -689,9 +666,6 @@ export const OPENAPI_SPEC = {
             description: "Booking committed (or idempotent replay when `X-Idempotent-Replay: true`).",
             headers: {
               "X-Idempotent-Replay": { $ref: "#/components/headers/XIdempotentReplay" },
-              "X-RateLimit-Limit": { $ref: "#/components/headers/XRateLimitLimit" },
-              "X-RateLimit-Remaining": { $ref: "#/components/headers/XRateLimitRemaining" },
-              "X-RateLimit-Refill-Seconds": { $ref: "#/components/headers/XRateLimitRefillSeconds" },
             },
             content: { "application/json": { schema: { $ref: "#/components/schemas/BookingResponse" } } },
           },
@@ -708,7 +682,7 @@ export const OPENAPI_SPEC = {
             content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
           },
           "429": {
-            description: "Rate limit exceeded (partner limiter or browser Token Bucket).",
+            description: "Per-partner rate limit exceeded (`FR-TRF-01`).",
             headers: { "Retry-After": { $ref: "#/components/headers/RetryAfter" } },
             content: { "application/json": { schema: { $ref: "#/components/schemas/RateLimitedError" } } },
           },
@@ -762,7 +736,7 @@ export const OPENAPI_SPEC = {
             content: { "application/json": { schema: { $ref: "#/components/schemas/InsufficientCapacityError" } } },
           },
           "429": {
-            description: "Rate limit exceeded (partner limiter or browser Token Bucket).",
+            description: "Per-partner rate limit exceeded (`FR-TRF-01`).",
             headers: { "Retry-After": { $ref: "#/components/headers/RetryAfter" } },
             content: { "application/json": { schema: { $ref: "#/components/schemas/RateLimitedError" } } },
           },

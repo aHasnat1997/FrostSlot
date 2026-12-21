@@ -27,8 +27,6 @@ export default function Header() {
   const services = useConsoleStore((s) => s.services);
   const incidents = useConsoleStore((s) => s.incidents);
   const realtimeConnected = useConsoleStore((s) => s.realtimeConnected);
-  const rateLimitTokens = useConsoleStore((s) => s.rateLimitTokens);
-  const rateLimitMax = useConsoleStore((s) => s.rateLimitMax);
 
   const openIncidents = incidents.filter((i) => i.status !== "COMPLETED");
   const hasNoCapacity = openIncidents.some((i) => i.status === "NO_CAPACITY");
@@ -131,23 +129,6 @@ export default function Header() {
             />
             <span>{realtimeConnected ? "Live (Socket.IO)" : "Connecting"}</span>
           </span>
-
-          {rateLimitTokens !== null ? (
-            <span
-              data-testid="rate-limit-pill"
-              title="Per-browser Token Bucket (max 10, +1 token every 10s)"
-              className={cn(
-                "inline-flex items-center rounded-sm border bg-surface px-2 py-0.5 text-[11px] leading-[16px] font-semibold whitespace-nowrap tabular-nums",
-                rateLimitTokens === 0
-                  ? "border-danger/40 text-danger"
-                  : rateLimitTokens <= 3
-                    ? "border-warning/40 text-warning"
-                    : "border-line text-muted-ink",
-              )}
-            >
-              Tokens {rateLimitTokens}/{rateLimitMax}
-            </span>
-          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

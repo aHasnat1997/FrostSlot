@@ -88,16 +88,6 @@ describe("Swagger / OpenAPI 3.0.3 documentation (/api-docs)", () => {
     }
   });
 
-  it("bypasses Token Bucket rate limiting on /api-docs* routes", async () => {
-    for (let i = 0; i < 15; i++) {
-      const res = await fetch(`${baseUrl}/api-docs-json`, {
-        headers: { "X-Client-Id": "swagger-bypass-client" },
-      });
-      expect(res.status).toBe(200);
-      expect(res.headers.get("x-ratelimit-remaining")).toBeNull();
-    }
-  });
-
   it("keeps /api/health working alongside mounted Swagger middleware", async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     expect(res.status).toBe(200);

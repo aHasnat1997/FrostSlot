@@ -17,7 +17,6 @@ import {
   postReplanApi,
   postResetDemoApi,
   postRetryJobApi,
-  setRateLimitListener,
 } from "@/lib/api-client";
 import { connectRealtimeClient, disconnectRealtimeClient } from "@/lib/realtime-client";
 import { computeBookingPreview, generateRescuePlans } from "@/lib/fleet-metrics";
@@ -61,8 +60,6 @@ export interface ConsoleStoreState {
   serverUnreachable: boolean;
   simulatedOutage: boolean;
   realtimeConnected: boolean;
-  rateLimitTokens: number | null;
-  rateLimitMax: number;
   lastDemoSummary: string | null;
   resetNotice: string | null;
   isLoading: boolean;
@@ -129,8 +126,6 @@ function createBaseState(startupDate = new Date()) {
     serverUnreachable: false,
     simulatedOutage: false,
     realtimeConnected: false,
-    rateLimitTokens: 10,
-    rateLimitMax: 10,
     lastDemoSummary: null,
     resetNotice: null,
     isLoading: false,
@@ -254,9 +249,6 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
 
   connectRealtime: () => {
     if (isMockTestMode() || get().simulatedOutage) return;
-    setRateLimitListener((info) => {
-      set({ rateLimitTokens: info.remaining, rateLimitMax: info.limit });
-    });
     connectRealtimeClient({
       onConnect: () => {
         if (!get().simulatedOutage) {

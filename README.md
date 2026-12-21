@@ -37,7 +37,7 @@ Starts the multi-replica stack with zero manual setup:
 5. Click **Break TRK-03 Chilled** — cooling fails on that compartment only (`TRK-03 FROZEN` stays usable); deterministic rescue plans appear (`Fastest` before `Balanced`). Click **Competing Approval** to fire two simultaneous dispatcher decisions (1 winner, 1 clean `409 VERSION_CONFLICT`, gapless audit trail).
 6. Click **Approve**, then **Confirm Pickup** (`APPROVED → COMPLETED`, shipments `RESCUE_APPROVED → RESCUED`). Click **Break TRK-04 Frozen** to evaluate partial rescue confirmation (`3 pallets stranded`) or **No Capacity** (`TRK-05 FROZEN`).
 7. Click **Outage** to simulate API disconnection (Socket.IO disconnects, banner shows `Server unreachable`) and **Restore API** to reconnect. Click **Reset demo** to restore the initial 6-truck fleet.
-8. Watch the header pills for **Live (Socket.IO)** real-time push status (zero HTTP polling) and your per-browser **Token Bucket** (`Tokens X/10`, `-1` per request, `+1` every `10 s`, strictly capped at `10`).
+8. Watch the header pill for **Live (Socket.IO)** real-time push status (zero HTTP polling). Per-partner booking rate limiting (`429 RATE_LIMITED` + `Retry-After`) protects PostgreSQL during bursts.
 
 ---
 
