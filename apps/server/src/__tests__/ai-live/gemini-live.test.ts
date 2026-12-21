@@ -16,6 +16,7 @@ describe.skipIf(!hasGeminiKey)("Live Gemini advisor smoke test (manual only, nev
         planKey: "FASTEST:TRK-01:6|TRK-04:2",
         strategy: "FASTEST",
         advisor: "RULES",
+        trucksUsed: ["TRK-01", "TRK-04"],
         palletsTotal: 8,
         palletsPlaced: 8,
         palletsStranded: 0,
@@ -25,14 +26,15 @@ describe.skipIf(!hasGeminiKey)("Live Gemini advisor smoke test (manual only, nev
         score: 790.5,
         explanation: "Deterministic fastest plan",
         moves: [
-          { fromAllocationId: "1", toCompartmentId: "1", toTruckCode: "TRK-01", pallets: 6 },
-          { fromAllocationId: "2", toCompartmentId: "4", toTruckCode: "TRK-04", pallets: 2 },
+          { fromAllocationId: "1", shipmentId: "1", toCompartmentId: "1", toTruckCode: "TRK-01", pallets: 6 },
+          { fromAllocationId: "2", shipmentId: "2", toCompartmentId: "4", toTruckCode: "TRK-04", pallets: 2 },
         ],
       },
       {
         planKey: "BALANCED:TRK-01:4|TRK-04:4",
         strategy: "BALANCED",
         advisor: "RULES",
+        trucksUsed: ["TRK-01", "TRK-04"],
         palletsTotal: 8,
         palletsPlaced: 8,
         palletsStranded: 0,
@@ -42,8 +44,8 @@ describe.skipIf(!hasGeminiKey)("Live Gemini advisor smoke test (manual only, nev
         score: 787.2,
         explanation: "Deterministic balanced plan",
         moves: [
-          { fromAllocationId: "1", toCompartmentId: "1", toTruckCode: "TRK-01", pallets: 4 },
-          { fromAllocationId: "2", toCompartmentId: "4", toTruckCode: "TRK-04", pallets: 4 },
+          { fromAllocationId: "1", shipmentId: "1", toCompartmentId: "1", toTruckCode: "TRK-01", pallets: 4 },
+          { fromAllocationId: "2", shipmentId: "2", toCompartmentId: "4", toTruckCode: "TRK-04", pallets: 4 },
         ],
       },
     ];

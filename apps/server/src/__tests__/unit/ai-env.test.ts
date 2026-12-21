@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseServerEnv } from "../../../../../packages/env/src/server";
+import { parseServerEnv } from "@FrostSlot/env/server";
 
 describe("AI advisor server env schema (A4)", () => {
   it("applies safe defaults and maps empty GEMINI_API_KEY to undefined", () => {
