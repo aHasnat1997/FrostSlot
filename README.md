@@ -22,7 +22,7 @@ Starts the multi-replica stack with zero manual setup:
 
 - **AI Coding Agent Used:** Antigravity (Gemini)
 - **Google Stitch UI Design:** https://stitch.google.com/projects/6667725096034171165
-- **Auth / Paid API Keys:** None (intentionally unauthenticated prototype; zero external AI API keys required)
+- **Auth / Paid API Keys:** None (intentionally unauthenticated prototype; zero paid API keys required). With no key, AI runs locally via Ollama (first start downloads about 1 GB once). Optionally set `GEMINI_API_KEY` in `.env` (free key from Google AI Studio) to use Gemini instead.
 
 > **Note on `DEMO_MODE`:** `docker-compose.yml` sets `DEMO_MODE=true` so the evaluator's **Reset demo** button works immediately. Outside demo evaluation, set `DEMO_MODE=false` (the default in `@FrostSlot/env/server`), which returns `404` for all `/api/test/*` routes.
 
