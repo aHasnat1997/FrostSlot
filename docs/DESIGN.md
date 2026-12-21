@@ -141,6 +141,16 @@ Booking opens in a right-side drawer (`New booking`).
 - `data-testid="audit-conflict"` on each conflict audit entry (`RESCUE_CONFLICT`, `RESCUE_STALE`, `OVERRIDE_BLOCKED`).
 - `data-testid="pallet-strip"` with `data-reserved` and `data-capacity`.
 
+## Idempotency storage policy
+
+Only **successful (`201 Created`)** booking responses are persisted on `idempotency_key`. When a booking attempt fails due to `409 INSUFFICIENT_CAPACITY`, `409 DUPLICATE_EXTERNAL_REF`, or a transient database/infrastructure error, the pending claim is deleted on rollback so the row is not cached as a permanent rejection.
+
+- **Why:** Cold-chain capacity changes constantly (new trucks depart later, rescue overrides release slots, or competing bursts cancel out). Storing a `409` would lock a legitimate partner out from retrying the same order with the same `Idempotency-Key` once capacity frees up.
+- **Safety preserved:** Once a booking succeeds, `(partner_id, key)` stores the `request_hash` and `201` response body for `24 h`:
+  - Replaying the same key + canonical payload (hashed with resolved numeric `partner.id`) returns the original `201` with `X-Idempotent-Replay: true`, even if the lane later sells out.
+  - Reusing the same key with a different payload returns `422 KEY_REUSED`.
+  - Submitting a different key with the same `(partner_id, external_ref)` returns `409 DUPLICATE_EXTERNAL_REF`.
+
 ## AI boundary
 
 1. **Deterministic planner** (`packages/domain/src/planner.ts`) generates valid plans respecting capacity, zone, lane, compartment health, ETA, and spoilage deadline.
