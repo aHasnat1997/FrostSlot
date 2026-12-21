@@ -44,6 +44,10 @@ x-worker-base: &worker-base
     - DATABASE_URL=postgresql://postgres:postgres@pgbouncer:5432/FrostSlot
     - REDIS_URL=redis://redis:6379
     - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+    - AI_PROVIDER=${AI_PROVIDER:-auto}
+    - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+    - AI_TIMEOUT_MS=${AI_TIMEOUT_MS:-4000}
   command: ["bun", "run", "dist/worker.mjs"]
   depends_on:
     migrate:
