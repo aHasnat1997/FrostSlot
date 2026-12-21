@@ -43,6 +43,7 @@ export interface RescuePlanDraft {
   planKey: string;
   strategy: RescueStrategy;
   advisor: "RULES" | "LLM";
+  advisorModel?: string;
   moves: RescueMoveDraft[];
   trucksUsed: string[];
   palletsTotal: number;
