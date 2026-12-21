@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { env } from "@FrostSlot/env/server";
 import {
   BadRequestException,
@@ -19,6 +18,7 @@ import { RedisService } from "../common/redis.service";
 import { InFlightTracker } from "../test-support/in-flight.middleware";
 import {
   type AsyncBookingJobPayload,
+  computeBookingRequestHash,
   executeBookingTx,
   parseBookingRequest,
 } from "./booking-executor";
@@ -53,30 +53,6 @@ interface StoredIdempotencyRow {
   request_hash: string;
   response_status: number | null;
   response_body: BookingResponse | null;
-}
-
-function buildRequestHash(params: {
-  partnerHeader: string;
-  originHub: string;
-  destinationHub: string;
-  zone: "CHILLED" | "FROZEN";
-  pallets: number;
-  deliverBy: Date;
-  externalRef: string;
-}): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        partnerHeader: params.partnerHeader,
-        originHub: params.originHub,
-        destinationHub: params.destinationHub,
-        zone: params.zone,
-        pallets: params.pallets,
-        deliverBy: params.deliverBy.toISOString(),
-        externalRef: params.externalRef,
-      }),
-    )
-    .digest("hex");
 }
 
 /**
@@ -179,9 +155,17 @@ export class BookingsService implements OnModuleDestroy {
       });
     }
 
-    const requestHash = buildRequestHash(req);
     const now = this.clock.now();
     const lookup = await this.semaphore.withPermit(() => this.resolvePartnerAndLane(req));
+    const requestHash = computeBookingRequestHash({
+      partnerId: lookup.partner.id,
+      originHub: req.originHub,
+      destinationHub: req.destinationHub,
+      zone: req.zone,
+      pallets: req.pallets,
+      deliverBy: req.deliverBy,
+      externalRef: req.externalRef,
+    });
 
     const rateLimit = await this.redis.checkRateLimit(
       lookup.partner.code,
@@ -246,11 +230,19 @@ export class BookingsService implements OnModuleDestroy {
    */
   async createBooking(input: CreateBookingInput): Promise<CreateBookingResult> {
     const req = parseBookingRequest(input);
-    const requestHash = buildRequestHash(req);
     const now = this.clock.now();
 
     const preflight = await this.semaphore.withPermit(async () => {
       const { partner, laneId } = await this.resolvePartnerAndLane(req);
+      const requestHash = computeBookingRequestHash({
+        partnerId: partner.id,
+        originHub: req.originHub,
+        destinationHub: req.destinationHub,
+        zone: req.zone,
+        pallets: req.pallets,
+        deliverBy: req.deliverBy,
+        externalRef: req.externalRef,
+      });
 
       const rateLimit = await this.redis.checkRateLimit(
         partner.code,
@@ -287,6 +279,7 @@ export class BookingsService implements OnModuleDestroy {
             partnerId: partner.id,
             partnerCode: partner.code,
             laneId,
+            requestHash,
             replay: {
               status: stored.response_status,
               replay: true,
@@ -296,7 +289,7 @@ export class BookingsService implements OnModuleDestroy {
         }
       }
 
-      return { partnerId: partner.id, partnerCode: partner.code, laneId, replay: null };
+      return { partnerId: partner.id, partnerCode: partner.code, laneId, requestHash, replay: null };
     });
 
     if (preflight.replay) {
@@ -324,7 +317,7 @@ export class BookingsService implements OnModuleDestroy {
           laneId: preflight.laneId,
           laneCode: req.laneCode,
           idempotencyKey: req.idempotencyKey,
-          requestHash,
+          requestHash: preflight.requestHash,
           zone: req.zone,
           pallets: req.pallets,
           deliverBy: req.deliverBy,

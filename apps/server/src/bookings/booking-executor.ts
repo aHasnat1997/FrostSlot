@@ -16,6 +16,34 @@ const bookingBodySchema = z.object({
   externalRef: z.string().trim().min(1).optional(),
 });
 
+/**
+ * Computes the canonical idempotency request hash keyed by the resolved numeric
+ * `partner.id` so `"1"` and `"PARTNER-A"` normalize identically (`C4`).
+ */
+export function computeBookingRequestHash(params: {
+  partnerId: number;
+  originHub: string;
+  destinationHub: string;
+  zone: "CHILLED" | "FROZEN";
+  pallets: number;
+  deliverBy: Date;
+  externalRef: string;
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        partnerId: params.partnerId,
+        originHub: params.originHub,
+        destinationHub: params.destinationHub,
+        zone: params.zone,
+        pallets: params.pallets,
+        deliverBy: params.deliverBy.toISOString(),
+        externalRef: params.externalRef,
+      }),
+    )
+    .digest("hex");
+}
+
 export interface ParsedBookingRequest {
   idempotencyKey: string;
   partnerHeader: string;
@@ -427,19 +455,15 @@ export async function processBookingJob(
   const deliverBy = new Date(payload.deliverBy);
   const requestHash =
     payload.requestHash ||
-    createHash("sha256")
-      .update(
-        JSON.stringify({
-          partnerCode: payload.partnerCode,
-          originHub: payload.originHub,
-          destinationHub: payload.destinationHub,
-          zone: payload.zone,
-          pallets: payload.pallets,
-          deliverBy: deliverBy.toISOString(),
-          externalRef: payload.externalRef,
-        }),
-      )
-      .digest("hex");
+    computeBookingRequestHash({
+      partnerId: payload.partnerId,
+      originHub: payload.originHub,
+      destinationHub: payload.destinationHub,
+      zone: payload.zone,
+      pallets: payload.pallets,
+      deliverBy,
+      externalRef: payload.externalRef,
+    });
 
   const client = await options.pool.connect();
   try {

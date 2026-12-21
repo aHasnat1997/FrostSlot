@@ -64,6 +64,7 @@ Each suite's commits show the reviewer that tests came first.
 | TC-IDM-05 | Missing `Idempotency-Key` header | 400 `MISSING_IDEMPOTENCY_KEY` |
 | TC-IDM-06 | Duplicate `(partner_id, external_ref)` | 409 `DUPLICATE_EXTERNAL_REF` |
 | TC-IDM-07 | Client abort mid-flight, retry with same key | Exactly one shipment |
+| TC-IDM-08 | Same key with partner code then numeric `partner.id` | Replays original 201, not 422 `KEY_REUSED` |
 | TC-TRF-01 | Over the rate limit | 429 with `Retry-After` |
 | TC-TRF-02 | Cached sold-out lane | 409 without a transaction |
 | TC-TRF-03 | Capacity freed | Cache invalidated, booking succeeds |

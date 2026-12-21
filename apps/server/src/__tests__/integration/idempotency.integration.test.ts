@@ -462,4 +462,39 @@ describe("Booking idempotency (FR-IDM-01..03, FR-TRF-03)", () => {
     expect(reuseNewExt.status).toBe(201);
     expect(reuseNewExt.json.id).not.toBe(first.json.id);
   });
+
+  it("TC-IDM-08 [FR-IDM-01, FR-IDM-02]: same key with partner code then numeric partner.id replays 201 instead of 422 KEY_REUSED", async () => {
+    const { comp, partnerA } = await setupSingleLane(10);
+    const body = {
+      originHub: "DHK",
+      destinationHub: "CTG",
+      zone: "CHILLED",
+      pallets: 2,
+      deliverBy: clock.plusMinutes(400).toISOString(),
+      externalRef: "EXT-IDM-08",
+    };
+
+    const first = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-idm-08-normalized",
+      body,
+    });
+    expect(first.status).toBe(201);
+
+    const second = await postBooking({
+      partnerCode: String(partnerA.id),
+      idempotencyKey: "key-idm-08-normalized",
+      body,
+    });
+    expect(second.status).toBe(201);
+    expect(second.headers.get("x-idempotent-replay")).toBe("true");
+    expect(second.json.id).toBe(first.json.id);
+
+    const counts = await pool.query<{ shipments: string; reserved: number }>(
+      `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
+              (SELECT reserved FROM trip_compartment WHERE id = $1) AS reserved`,
+      [comp.id],
+    );
+    expect(counts.rows[0]).toEqual({ shipments: "1", reserved: 2 });
+  });
 });
