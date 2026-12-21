@@ -109,6 +109,25 @@ describe("Allocation domain rules (FR-BKG-01..04)", () => {
     });
   });
 
+  it("TC-ALC-04b [FR-BKG-01]: equal-ETA compartment IDs are ordered numerically (9 before 10)", () => {
+    const result = allocatePallets({
+      laneId: "DHK-CTG",
+      zone: "CHILLED",
+      pallets: 4,
+      now: T0,
+      deliverBy: plusMin(300),
+      candidates: [
+        makeCandidate({ id: "10", truckId: "TRK-10", capacity: 6, reserved: 0, eta: plusMin(200) }),
+        makeCandidate({ id: "9", truckId: "TRK-09", capacity: 6, reserved: 0, eta: plusMin(200) }),
+      ],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      allocations: [{ compartmentId: "9", truckId: "TRK-09", pallets: 4 }],
+    });
+  });
+
   it("TC-ALC-PROP-01 [FR-BKG-01..04]: random fleets and shipment sizes never violate capacity, zone, lane, or deliverBy", () => {
     const fixedSeed = 20261218;
     const candidateArb = fc.record({

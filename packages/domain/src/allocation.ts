@@ -46,6 +46,22 @@ export type AllocatePalletsResult =
       available: number;
     };
 
+const INT_ID_RE = /^-?\d+$/;
+
+/**
+ * Compares identifier strings numerically via `BigInt` when both are integer IDs
+ * (matching PostgreSQL `ORDER BY id`), falling back to `localeCompare` only for
+ * non-numeric synthetic test IDs.
+ */
+export function compareNumericIds(a: string, b: string): number {
+  if (INT_ID_RE.test(a) && INT_ID_RE.test(b)) {
+    const ba = BigInt(a);
+    const bb = BigInt(b);
+    return ba < bb ? -1 : ba > bb ? 1 : 0;
+  }
+  return a.localeCompare(b);
+}
+
 /**
  * Determines whether a compartment is eligible to accept a new booking.
  */
@@ -82,7 +98,7 @@ export function allocatePallets(input: AllocatePalletsInput): AllocatePalletsRes
     .sort((a, b) => {
       const etaDiff = a.eta.getTime() - b.eta.getTime();
       if (etaDiff !== 0) return etaDiff;
-      return a.id.localeCompare(b.id);
+      return compareNumericIds(a.id, b.id);
     });
 
   const available = eligible.reduce((sum, c) => sum + (c.capacity - c.reserved), 0);
