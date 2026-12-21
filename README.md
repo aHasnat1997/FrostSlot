@@ -12,8 +12,8 @@ Starts the multi-replica stack with zero manual setup:
 - **Operations Console:** http://localhost:5173 (Nginx serving React/Vite, proxying `/api/`, `/trpc/`, and `/socket.io/` to the load balancer)
 - **API Load Balancer:** http://localhost:5050/api/health (Nginx `ip_hash` fronting `server-1`, `server-2`, `server-3`)
 - **Swagger API Docs:** http://localhost:5050/api-docs (OpenAPI JSON: http://localhost:5050/api-docs-json)
-- **PostgreSQL 16 + PgBouncer:** `localhost:5432` (source of truth; auto-migrated + seeded; transaction pooling via PgBouncer)
-- **Redis 7:** `localhost:6379` (atomic Lua Token Bucket, Socket.IO Redis adapter/Pub-Sub, fail-open sold-out cache, worker heartbeat, BullMQ)
+- **PostgreSQL 16 + PgBouncer:** internal only (not published to the host; source of truth, auto-migrated + seeded, transaction pooling via PgBouncer)
+- **Redis 7:** internal only (not published to the host; a local Postgres or Redis on your machine cannot conflict)
 - **BullMQ Workers:** `worker-1`, `worker-2` (transactional outbox, alerts, rescue planning, and async booking queue `booking-processing`)
 
 - **Scaling Blueprint:** [docs/SCALING-1M.md](docs/SCALING-1M.md) (measured single-host benchmarks + horizontal 1M-user architecture)

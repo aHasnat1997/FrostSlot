@@ -63,8 +63,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-FrostSlot}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -98,8 +96,6 @@ services:
     image: redis:7-alpine
     container_name: FrostSlot-redis
     command: ["redis-server", "--maxclients", "10000"]
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
