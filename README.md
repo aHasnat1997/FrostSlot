@@ -64,6 +64,24 @@ FrostSlot/
 | **P3** Mid-route cooling failure & AI boundary | Sub-minute rescue, zero invalid AI moves | Pure deterministic planner (`FASTEST`, `BALANCED`, `FEWEST_TRUCKS`, `PARTIAL` only when full is impossible), strict Zod + permutation guard (`LocalDeterministicAdvisor` labeled `RULES`), compartment-level failure scope |
 | **P4** Competing dispatcher overrides | Exactly one winner, clean `409` for all losers, immutable audit | Incident-first row lock + ascending compartment locks, `expectedVersion` check, single-connection conflict audit + `BoundedSemaphore`, append-only `audit_event` with contiguous `seq` |
 
+### AI Boundary
+
+The LLM is a convenience layer for ranking and explanation — never a safety boundary:
+
+```mermaid
+flowchart LR
+  P["1. Deterministic planner<br/>(validates capacity, zone,<br/>lane, health, ETA, deadline)"] --> L["2. LLM via LangChain<br/>(Gemini or local Ollama:<br/>reorder + 1-line explanations)"]
+  L --> G["3. Strict Zod + 1-to-1<br/>permutation guard<br/>(invalid/timeout -> RULES)"]
+  G --> H["4. Human dispatcher<br/>approves plan<br/>(confirmPartial on partial)"]
+  H --> D["5. PostgreSQL revalidates<br/>under locks in one tx"]
+```
+
+Why the model can never create moves:
+1. The prompt (`apps/server/src/rescue/ai/advisor-prompt.ts`) sends only already-validated plan drafts (`planKey`, `strategy`, `moves`, `doneBy`, `spareSlots`, `palletsStranded`) and the incident `spoilageDeadline`.
+2. Structured output uses a strict Zod schema (`advisorResponseSchema` in `@FrostSlot/domain`) that accepts only `{ rankedPlanIds, explanations? }` — no `moves`, `trucks`, `pallets`, or extra fields.
+3. `applyAdvisorSafely()` requires `rankedPlanIds` to be an exact 1-to-1 permutation of the deterministic `planKey`s; any unknown, duplicate, missing, malformed, rate-limited (`429`), or timed-out answer falls back to deterministic `RULES` ranking.
+4. `moves` are always copied verbatim from the deterministic planner output; PostgreSQL still revalidates capacity, health, and deadlines under locks at approval time.
+
 ---
 
 ## Local dev
