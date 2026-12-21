@@ -1,4 +1,5 @@
 import { createDbPool, type Pool } from "@FrostSlot/db";
+import type { PlanAdvisor } from "@FrostSlot/domain";
 import { Queue, Worker } from "bullmq";
 import Redis from "ioredis";
 
@@ -20,6 +21,8 @@ export interface WorkerRuntimeOptions {
   clock?: () => Date;
   outboxPollMs?: number;
   backoffMs?: number;
+  advisor?: PlanAdvisor;
+  advisorTimeoutMs?: number;
 }
 
 /**
@@ -32,6 +35,8 @@ export class FrostSlotWorkerRuntime {
   private readonly outboxPollMs: number;
   private readonly backoffMs: number;
   private readonly redisUrl: string;
+  private readonly advisor?: PlanAdvisor;
+  private readonly advisorTimeoutMs?: number;
 
   private redisQueueConn: Redis | null = null;
   private redisWorkerConn: Redis | null = null;
@@ -58,6 +63,8 @@ export class FrostSlotWorkerRuntime {
     this.clock = options.clock ?? (() => new Date());
     this.outboxPollMs = options.outboxPollMs ?? 100;
     this.backoffMs = options.backoffMs ?? 100;
+    this.advisor = options.advisor;
+    this.advisorTimeoutMs = options.advisorTimeoutMs;
   }
 
   async start(): Promise<void> {
@@ -208,6 +215,8 @@ export class FrostSlotWorkerRuntime {
         const res = await processRescuePlanningJob(job.data, {
           pool: this.pool,
           clock: this.clock,
+          advisor: this.advisor,
+          advisorTimeoutMs: this.advisorTimeoutMs,
         });
         await publishEvent({
           type: "rescue:planned",
@@ -318,6 +327,7 @@ export class FrostSlotWorkerRuntime {
     await this.bookingWorker?.close().catch(() => {});
     await this.rescueWorker?.close().catch(() => {});
     await this.alertWorker?.close().catch(() => {});
+    this.advisor?.dispose?.();
     await this.bookingQueue?.close().catch(() => {});
     await this.alertQueue?.close().catch(() => {});
     await this.rescueQueue?.close().catch(() => {});
