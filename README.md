@@ -66,7 +66,7 @@ FrostSlot/
 
 ## Local Development & Verification (Optional)
 
-You do **not** need local Node/Bun to evaluate via Docker. For development and QA:
+You do **not** need local Node/Bun to evaluate via Docker. For local development, copy `apps/server/.env.example` to `apps/server/.env` and `packages/db/.env.example` to `packages/db/.env` (or let `bun run dev:infra` copy them automatically). `bun install` works cleanly even before any `.env` exists because `prisma generate` falls back to a placeholder URL when `DATABASE_URL` is unset.
 
 ```sh
 bun install
