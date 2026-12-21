@@ -78,8 +78,8 @@ export const MUTATIONS: MutationSpec[] = [
     edits: [
       {
         file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      if (incident.version !== input.expectedVersion || incident.status !== \"AWAITING_APPROVAL\") {",
-        replacement: "      if (false && (incident.version !== input.expectedVersion || incident.status !== \"AWAITING_APPROVAL\")) {",
+        target: "        if (incident.version !== input.expectedVersion || incident.status !== \"AWAITING_APPROVAL\") {",
+        replacement: "        if (false && (incident.version !== input.expectedVersion || incident.status !== \"AWAITING_APPROVAL\")) {",
       },
     ],
     cwd: "apps/server",
@@ -91,9 +91,9 @@ export const MUTATIONS: MutationSpec[] = [
     name: "Skip target capacity/health/deadline revalidation at approval",
     edits: [
       {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      if (staleReason) {",
-        replacement: "      if (false && staleReason) {",
+        file: "apps/server/src/rescue/plan-revalidator.ts",
+        target: "  if (staleReason) {\n    return { kind: \"stale\", reason: staleReason };\n  }",
+        replacement: "  if (false && staleReason) {\n    return { kind: \"stale\", reason: staleReason };\n  }",
       },
     ],
     cwd: "apps/server",
@@ -105,14 +105,9 @@ export const MUTATIONS: MutationSpec[] = [
     name: "Reverse compartment lock order (DESC, one row at a time) in approvePlan",
     edits: [
       {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "         WHERE tc.id = ANY($1::bigint[])\n         ORDER BY tc.id ASC\n         FOR UPDATE OF tc`,\n        [sortedCompIds],\n      );",
-        replacement: "         WHERE tc.id = ANY($1::bigint[])\n         ORDER BY tc.id DESC\n         FOR UPDATE OF tc`,\n        [sortedCompIds],\n      );",
-      },
-      {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      // 2. Lock source and target compartments in ascending ID order.\n      const compsRes = await client.query<LockedCompartmentRow>(\n        `SELECT\n           tc.id::text AS id,\n           tc.capacity,\n           tc.reserved,\n           tc.health,\n           tc.zone,\n           tc.lane_id,\n           t.eta,\n           oh.code AS origin_code,\n           dh.code AS dest_code\n         FROM trip_compartment tc\n         JOIN trip t ON t.id = tc.trip_id\n         JOIN lane l ON l.id = tc.lane_id\n         JOIN hub oh ON oh.id = l.origin_hub_id\n         JOIN hub dh ON dh.id = l.destination_hub_id\n         WHERE tc.id = ANY($1::bigint[])\n         ORDER BY tc.id DESC\n         FOR UPDATE OF tc`,\n        [sortedCompIds],\n      );",
-        replacement: "      const _revRows: LockedCompartmentRow[] = [];\n      for (const _cid of [...sortedCompIds].reverse()) {\n        const _r = await client.query<LockedCompartmentRow>(\n          `SELECT tc.id::text AS id, tc.capacity, tc.reserved, tc.health, tc.zone, tc.lane_id, t.eta, oh.code AS origin_code, dh.code AS dest_code\n           FROM trip_compartment tc JOIN trip t ON t.id = tc.trip_id JOIN lane l ON l.id = tc.lane_id JOIN hub oh ON oh.id = l.origin_hub_id JOIN hub dh ON dh.id = l.destination_hub_id\n           WHERE tc.id = $1::bigint FOR UPDATE OF tc`, [_cid]);\n        if (_r.rows[0]) _revRows.push(_r.rows[0]);\n      }\n      const compsRes = { rows: _revRows };",
+        file: "apps/server/src/rescue/plan-revalidator.ts",
+        target: "  // Lock source and target compartments in ascending ID order.\n  const compsRes = await client.query<LockedCompartmentRow>(\n    `SELECT\n       tc.id::text AS id,\n       tc.capacity,\n       tc.reserved,\n       tc.health,\n       tc.zone,\n       tc.lane_id,\n       t.eta,\n       oh.code AS origin_code,\n       dh.code AS dest_code\n     FROM trip_compartment tc\n     JOIN trip t ON t.id = tc.trip_id\n     JOIN lane l ON l.id = tc.lane_id\n     JOIN hub oh ON oh.id = l.origin_hub_id\n     JOIN hub dh ON dh.id = l.destination_hub_id\n     WHERE tc.id = ANY($1::bigint[])\n     ORDER BY tc.id ASC\n     FOR UPDATE OF tc`,\n    [sortedCompIds],\n  );",
+        replacement: "  const _revRows: LockedCompartmentRow[] = [];\n  for (const _cid of [...sortedCompIds].reverse()) {\n    const _r = await client.query<LockedCompartmentRow>(\n      `SELECT tc.id::text AS id, tc.capacity, tc.reserved, tc.health, tc.zone, tc.lane_id, t.eta, oh.code AS origin_code, dh.code AS dest_code\n       FROM trip_compartment tc JOIN trip t ON t.id = tc.trip_id JOIN lane l ON l.id = tc.lane_id JOIN hub oh ON oh.id = l.origin_hub_id JOIN hub dh ON dh.id = l.destination_hub_id\n       WHERE tc.id = $1::bigint FOR UPDATE OF tc`, [_cid]);\n    if (_r.rows[0]) _revRows.push(_r.rows[0]);\n  }\n  const compsRes = { rows: _revRows };",
       },
     ],
     cwd: "apps/server",
@@ -166,9 +161,9 @@ export const MUTATIONS: MutationSpec[] = [
     name: "Write RESCUE_APPROVED audit_event outside transaction (after COMMIT)",
     edits: [
       {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      await client.query(\n        `INSERT INTO audit_event (\n           occurred_at, incident_id, seq, actor, action, outcome, request_id, details\n         )\n         VALUES ($1, $2::bigint, $3, $4, 'RESCUE_APPROVED', 'APPROVED', $5, $6::jsonb)`,\n        [\n          now,\n          incident.id,\n          newSeq,\n          input.actor,\n          input.requestId ?? null,\n          JSON.stringify({\n            planId: plan.id,\n            strategy: plan.strategy,\n            palletsPlaced: plan.pallets_placed,\n            palletsStranded: plan.pallets_stranded,\n            fullRescue: plan.full_rescue,\n          }),\n        ],\n      );\n\n      const srcInfo = compById.get(incident.trip_compartment_id);\n      if (srcInfo) {\n        invalidateKey = {\n          laneCode: `${srcInfo.origin_code}-${srcInfo.dest_code}`,\n          zone: srcInfo.zone,\n        };\n      }\n\n      await client.query(\"COMMIT\");\n      inTx = false;",
-        replacement: "      const srcInfo = compById.get(incident.trip_compartment_id);\n      if (srcInfo) {\n        invalidateKey = {\n          laneCode: `${srcInfo.origin_code}-${srcInfo.dest_code}`,\n          zone: srcInfo.zone,\n        };\n      }\n\n      await client.query(\"COMMIT\");\n      inTx = false;\n      await this.db.pool.query(\n        `INSERT INTO audit_event (occurred_at, incident_id, seq, actor, action, outcome, request_id, details)\n         VALUES ($1, $2::bigint, $3, $4, 'RESCUE_APPROVED', 'APPROVED', $5, $6::jsonb)`,\n        [now, incident.id, newSeq, input.actor, input.requestId ?? null, JSON.stringify({ planId: plan.id })],\n      );",
+        file: "apps/server/src/rescue/plan-revalidator.ts",
+        target: "  await client.query(\n    `INSERT INTO audit_event (\n       occurred_at, incident_id, seq, actor, action, outcome, request_id, details\n     )\n     VALUES ($1, $2::bigint, $3, $4, $5, 'APPROVED', $6, $7::jsonb)`,\n    [now, incident.id, newSeq, actor, auditAction, requestId ?? null, JSON.stringify(auditDetails)],\n  );",
+        replacement: "// M10: audit event omitted from transaction",
       },
     ],
     cwd: "apps/server",
