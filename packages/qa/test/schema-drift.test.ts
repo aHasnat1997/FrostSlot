@@ -150,5 +150,20 @@ describe("Schema Drift Check (Prisma migration vs docs/frostslot-schema.sql)", (
     expect(fromPrisma.constraints).toEqual(fromSql.constraints);
     expect(fromPrisma.indexes).toEqual(fromSql.indexes);
     expect(fromPrisma.triggers).toEqual(fromSql.triggers);
+
+    // Explicit guard assertions proving hand-written SQL constraints survived prisma migrate deploy.
+    const indexNames = new Set(fromPrisma.indexes.map((i) => i.indexname));
+    expect(indexNames.has("uq_incident_open")).toBe(true);
+    expect(indexNames.has("uq_plan_approved")).toBe(true);
+    expect(indexNames.has("ix_outbox_status")).toBe(true);
+
+    const triggerNames = new Set(fromPrisma.triggers.map((t) => t.tgname));
+    expect(triggerNames.has("trg_audit_immutable")).toBe(true);
+    expect(triggerNames.has("trg_reset_demo_before_hub_delete")).toBe(true);
+
+    const checkDefs = fromPrisma.constraints
+      .filter((c) => c.relname === "trip_compartment" && c.contype === "c")
+      .map((c) => c.def);
+    expect(checkDefs.some((d) => d.includes("reserved") && d.includes("capacity"))).toBe(true);
   });
 });

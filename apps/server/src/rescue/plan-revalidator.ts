@@ -1,32 +1,20 @@
-import type { PoolClient } from "pg";
+import type { PrismaClient } from "@FrostSlot/db";
 
 export { writeConflictAudit } from "./conflict-audit";
 
-export interface LockedCompartmentRow {
-  id: string;
-  capacity: number;
-  reserved: number;
-  health: "HEALTHY" | "FAILED";
-  zone: "CHILLED" | "FROZEN";
-  lane_id: number;
-  eta: Date;
-  origin_code: string;
-  dest_code: string;
-}
+export type PrismaTx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 
-export interface MoveRow {
-  from_allocation_id: string;
-  to_trip_compartment_id: string;
-  pallets: number;
-  shipment_id: string;
-  deliver_by: Date;
-  from_status: string;
-  from_pallets: number;
-  from_comp_id: string;
+export interface IncidentRecord {
+  id: bigint;
+  trip_compartment_id: bigint;
+  kind: string;
+  status: string;
+  version: number;
+  spoilage_deadline: Date;
 }
 
 export interface PlanRecord {
-  id: string;
+  id: bigint;
   status: string;
   full_rescue: boolean;
   pallets_total: number;
@@ -36,126 +24,108 @@ export interface PlanRecord {
   strategy: string;
 }
 
-export interface IncidentRecord {
-  id: string;
-  trip_compartment_id: string;
-  kind: "COOLING_FAILURE" | "DELAY";
-  status: string;
-  version: number;
-  spoilage_deadline: Date;
-}
-
 export interface ReleasedAllocationRow {
-  id: string;
-  trip_compartment_id: string;
+  id: bigint;
+  trip_compartment_id: bigint;
   pallets: number;
 }
 
-export type RevalidateAndApplyOutcome =
-  | {
-      kind: "applied";
-      version: number;
-      auditSeq: number;
-      invalidateKey: { laneCode: string; zone: string } | null;
-    }
-  | {
-      kind: "stale";
-      reason: string;
-    };
+/** Thrown inside `$transaction` to roll back an incident CAS when a plan is stale. */
+export class PlanStaleRollbackError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = "PlanStaleRollbackError";
+  }
+}
+
+/** Thrown inside `$transaction` when a compartment version changed concurrently. */
+export class StaleCompartmentVersionError extends Error {
+  constructor() {
+    super("Compartment version changed concurrently during rescue apply");
+    this.name = "StaleCompartmentVersionError";
+  }
+}
+
+export interface ApplyPlanResult {
+  version: number;
+  auditSeq: number;
+  invalidateKey: { laneCode: string; zone: string } | null;
+}
 
 /**
- * Shared revalidation & atomic apply pipeline for both `approvePlan` and
- * `overridePlan`: locks all affected compartments in ascending numeric ID order,
- * validates deadline, source state, target health, ETA, and net capacity, then
- * updates allocations, compartments, shipments, plans, incident, and audit.
+ * Shared Prisma revalidation & atomic apply pipeline for both `approvePlan`
+ * and `overridePlan`: reads all affected compartments, validates deadline,
+ * source allocation status, target health, ETA, and net capacity, updates
+ * compartments via versioned `updateMany` in ascending numeric `BigInt(id)` order,
+ * moves/releases allocations, transitions shipments, updates plans, and appends
+ * the gapless `audit_event` inside the caller's transaction.
  */
 export async function revalidateAndApplyPlan(
-  client: PoolClient,
+  tx: PrismaTx,
   params: {
     mode: "APPROVE" | "OVERRIDE";
     incident: IncidentRecord;
     plan: PlanRecord;
-    oldPlanId?: string;
+    oldPlanId?: bigint;
     oldAllocs?: ReleasedAllocationRow[];
+    newVersion: number;
+    newSeq: number;
     actor: string;
     requestId?: string;
     now: Date;
   },
-): Promise<RevalidateAndApplyOutcome> {
-  const { mode, incident, plan, oldPlanId, oldAllocs = [], actor, requestId, now } = params;
+): Promise<ApplyPlanResult> {
+  const { mode, incident, plan, oldPlanId, oldAllocs = [], newVersion, newSeq, actor, requestId, now } = params;
 
-  const movesRes = await client.query<MoveRow>(
-    `SELECT
-       m.from_allocation_id::text AS from_allocation_id,
-       m.to_trip_compartment_id::text AS to_trip_compartment_id,
-       m.pallets,
-       a.shipment_id::text AS shipment_id,
-       s.deliver_by,
-       a.status AS from_status,
-       a.pallets AS from_pallets,
-       a.trip_compartment_id::text AS from_comp_id
-     FROM rescue_plan_move m
-     JOIN allocation a ON a.id = m.from_allocation_id
-     JOIN shipment s ON s.id = a.shipment_id
-     WHERE m.plan_id = $1::bigint
-     ORDER BY m.from_allocation_id ASC, m.to_trip_compartment_id ASC`,
-    [plan.id],
-  );
-  const moves = movesRes.rows;
+  const moves = await tx.rescue_plan_move.findMany({
+    where: { plan_id: plan.id },
+    include: {
+      from_allocation: {
+        include: { shipment: { select: { id: true, deliver_by: true } } },
+      },
+    },
+    orderBy: [{ from_allocation_id: "asc" }, { to_trip_compartment_id: "asc" }],
+  });
 
-  const compIdSet = new Set<string>([incident.trip_compartment_id]);
+  const compIdSet = new Set<bigint>([incident.trip_compartment_id]);
   for (const a of oldAllocs) compIdSet.add(a.trip_compartment_id);
   for (const m of moves) {
-    compIdSet.add(m.from_comp_id);
+    compIdSet.add(m.from_allocation.trip_compartment_id);
     compIdSet.add(m.to_trip_compartment_id);
   }
-  const sortedCompIds = [...compIdSet].sort((a, b) =>
-    BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0,
-  );
+  const sortedCompIds = [...compIdSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-  // Lock source and target compartments in ascending ID order.
-  const compsRes = await client.query<LockedCompartmentRow>(
-    `SELECT
-       tc.id::text AS id,
-       tc.capacity,
-       tc.reserved,
-       tc.health,
-       tc.zone,
-       tc.lane_id,
-       t.eta,
-       oh.code AS origin_code,
-       dh.code AS dest_code
-     FROM trip_compartment tc
-     JOIN trip t ON t.id = tc.trip_id
-     JOIN lane l ON l.id = tc.lane_id
-     JOIN hub oh ON oh.id = l.origin_hub_id
-     JOIN hub dh ON dh.id = l.destination_hub_id
-     WHERE tc.id = ANY($1::bigint[])
-     ORDER BY tc.id ASC
-     FOR UPDATE OF tc`,
-    [sortedCompIds],
-  );
-  const compById = new Map(compsRes.rows.map((c) => [c.id, c]));
+  const comps = await tx.trip_compartment.findMany({
+    where: { id: { in: sortedCompIds } },
+    include: {
+      trip: { select: { eta: true } },
+      lane: {
+        include: {
+          origin_hub: { select: { code: true } },
+          destination_hub: { select: { code: true } },
+        },
+      },
+    },
+    orderBy: { id: "asc" },
+  });
+  const compById = new Map(comps.map((c) => [c.id, c]));
 
-  const releasedByComp = new Map<string, number>();
+  const releasedByComp = new Map<bigint, number>();
   for (const a of oldAllocs) {
-    releasedByComp.set(
-      a.trip_compartment_id,
-      (releasedByComp.get(a.trip_compartment_id) ?? 0) + Number(a.pallets),
-    );
+    releasedByComp.set(a.trip_compartment_id, (releasedByComp.get(a.trip_compartment_id) ?? 0) + a.pallets);
   }
 
-  const movesByFromAlloc = new Map<string, MoveRow[]>();
+  const movesByFromAlloc = new Map<bigint, typeof moves>();
   for (const m of moves) {
     const list = movesByFromAlloc.get(m.from_allocation_id) ?? [];
     list.push(m);
     movesByFromAlloc.set(m.from_allocation_id, list);
   }
 
-  const addedByComp = new Map<string, number>();
+  const addedByComp = new Map<bigint, number>();
   let staleReason: string | null = null;
 
-  if (new Date(plan.done_by).getTime() > new Date(incident.spoilage_deadline).getTime()) {
+  if (plan.done_by.getTime() > incident.spoilage_deadline.getTime()) {
     staleReason =
       mode === "OVERRIDE"
         ? "Replacement plan done_by exceeds incident spoilage_deadline"
@@ -164,181 +134,189 @@ export async function revalidateAndApplyPlan(
 
   if (!staleReason) {
     for (const m of moves) {
-      if (mode === "APPROVE" && m.from_status !== "ACTIVE") {
-        staleReason = `Source allocation ${m.from_allocation_id} is no longer ACTIVE`;
+      if (mode === "APPROVE" && m.from_allocation.status !== "ACTIVE") {
+        staleReason = `Source allocation ${m.from_allocation_id.toString()} is no longer ACTIVE`;
         break;
       }
       const target = compById.get(m.to_trip_compartment_id);
       if (!target) {
-        staleReason = `Target compartment ${m.to_trip_compartment_id} missing`;
+        staleReason = `Target compartment ${m.to_trip_compartment_id.toString()} missing`;
         break;
       }
       if (target.health !== "HEALTHY") {
-        staleReason = `Target compartment ${target.id} is no longer HEALTHY`;
+        staleReason = `Target compartment ${target.id.toString()} is no longer HEALTHY`;
         break;
       }
-      if (new Date(target.eta).getTime() > new Date(m.deliver_by).getTime()) {
-        staleReason = `Target compartment ${target.id} ETA exceeds shipment ${m.shipment_id} deliver_by`;
+      if (target.trip.eta.getTime() > m.from_allocation.shipment.deliver_by.getTime()) {
+        staleReason = `Target compartment ${target.id.toString()} ETA exceeds shipment ${m.from_allocation.shipment_id.toString()} deliver_by`;
         break;
       }
-      addedByComp.set(target.id, (addedByComp.get(target.id) ?? 0) + Number(m.pallets));
+      addedByComp.set(target.id, (addedByComp.get(target.id) ?? 0) + m.pallets);
     }
   }
 
   for (const [, allocMoves] of movesByFromAlloc) {
     const first = allocMoves[0]!;
-    const movedSum = allocMoves.reduce((s, m) => s + Number(m.pallets), 0);
-    const residual = Number(first.from_pallets) - movedSum;
+    const movedSum = allocMoves.reduce((s, m) => s + m.pallets, 0);
+    const residual = first.from_allocation.pallets - movedSum;
+    const fromCompId = first.from_allocation.trip_compartment_id;
     if (residual > 0) {
-      addedByComp.set(first.from_comp_id, (addedByComp.get(first.from_comp_id) ?? 0) + residual);
+      addedByComp.set(fromCompId, (addedByComp.get(fromCompId) ?? 0) + residual);
     }
     if (mode === "APPROVE") {
-      releasedByComp.set(
-        first.from_comp_id,
-        (releasedByComp.get(first.from_comp_id) ?? 0) + Number(first.from_pallets),
-      );
+      releasedByComp.set(fromCompId, (releasedByComp.get(fromCompId) ?? 0) + first.from_allocation.pallets);
     }
   }
 
   if (!staleReason) {
     for (const [compId, added] of addedByComp) {
       const comp = compById.get(compId)!;
-      const virtualReserved = Number(comp.reserved) - (releasedByComp.get(compId) ?? 0);
-      const free = Number(comp.capacity) - virtualReserved;
+      const virtualReserved = comp.reserved - (releasedByComp.get(compId) ?? 0);
+      const free = comp.capacity - virtualReserved;
       if (free < added) {
         staleReason =
           mode === "OVERRIDE"
-            ? `Compartment ${compId} has only ${free} free slots after release, needs ${added}`
-            : `Target compartment ${compId} has only ${free} free slots, needs ${added}`;
+            ? `Compartment ${compId.toString()} has only ${free} free slots after release, needs ${added}`
+            : `Target compartment ${compId.toString()} has only ${free} free slots, needs ${added}`;
         break;
       }
     }
   }
 
   if (staleReason) {
-    return { kind: "stale", reason: staleReason };
+    throw new PlanStaleRollbackError(staleReason);
   }
 
   if (mode === "APPROVE") {
     for (const fromAllocId of movesByFromAlloc.keys()) {
-      await client.query(
-        `UPDATE allocation SET status = 'MOVED', closed_at = $1 WHERE id = $2::bigint`,
-        [now, fromAllocId],
-      );
+      await tx.allocation.update({
+        where: { id: fromAllocId },
+        data: { status: "MOVED", closed_at: now },
+      });
     }
-  } else if (oldPlanId) {
-    await client.query(
-      `UPDATE allocation SET status = 'RELEASED', closed_at = $1
-       WHERE created_by_plan_id = $2::bigint AND status = 'ACTIVE'`,
-      [now, oldPlanId],
-    );
+  } else if (oldPlanId !== undefined) {
+    await tx.allocation.updateMany({
+      where: { created_by_plan_id: oldPlanId, status: "ACTIVE" },
+      data: { status: "RELEASED", closed_at: now },
+    });
   }
 
-  // Apply net reserved deltas in ascending compartment ID order.
+  // Apply net reserved deltas strictly in ascending BigInt compartment ID order via OCC.
   for (const compId of sortedCompIds) {
     const delta = (addedByComp.get(compId) ?? 0) - (releasedByComp.get(compId) ?? 0);
-    if (delta !== 0) {
-      await client.query(
-        `UPDATE trip_compartment
-         SET reserved = reserved + $1, version = version + 1
-         WHERE id = $2::bigint`,
-        [delta, compId],
-      );
+    if (delta === 0) continue;
+    const comp = compById.get(compId)!;
+    const updated = await tx.trip_compartment.updateMany({
+      where: {
+        id: compId,
+        version: comp.version,
+        ...(delta > 0
+          ? { health: "HEALTHY", reserved: { lte: comp.capacity - delta } }
+          : { reserved: { gte: -delta } }),
+      },
+      data: { reserved: { increment: delta }, version: { increment: 1 } },
+    });
+    if (updated.count !== 1) {
+      throw new StaleCompartmentVersionError();
     }
   }
 
-  const shipmentMovedTotals = new Map<string, { moved: number; fromTotal: number }>();
+  const shipmentMovedTotals = new Map<bigint, { moved: number; fromTotal: number }>();
   for (const [fromAllocId, allocMoves] of movesByFromAlloc) {
     const first = allocMoves[0]!;
-    const srcComp = compById.get(first.from_comp_id)!;
-    const movedSum = allocMoves.reduce((s, m) => s + Number(m.pallets), 0);
-    const residual = Number(first.from_pallets) - movedSum;
+    const srcComp = compById.get(first.from_allocation.trip_compartment_id)!;
+    const movedSum = allocMoves.reduce((s, m) => s + m.pallets, 0);
+    const residual = first.from_allocation.pallets - movedSum;
 
     if (residual > 0) {
-      await client.query(
-        `INSERT INTO allocation (
-           shipment_id, trip_compartment_id, zone, lane_id, pallets,
-           status, created_by_plan_id, moved_from_id, created_at
-         )
-         VALUES ($1::bigint, $2::bigint, $3, $4, $5, 'ACTIVE', $6::bigint, $7::bigint, $8)`,
-        [first.shipment_id, srcComp.id, srcComp.zone, srcComp.lane_id, residual, plan.id, fromAllocId, now],
-      );
+      await tx.allocation.create({
+        data: {
+          shipment_id: first.from_allocation.shipment_id,
+          trip_compartment_id: srcComp.id,
+          zone: srcComp.zone,
+          lane_id: srcComp.lane_id,
+          pallets: residual,
+          status: "ACTIVE",
+          created_by_plan_id: plan.id,
+          moved_from_id: fromAllocId,
+          created_at: now,
+        },
+      });
     }
 
     for (const m of allocMoves) {
       const targetComp = compById.get(m.to_trip_compartment_id)!;
-      await client.query(
-        `INSERT INTO allocation (
-           shipment_id, trip_compartment_id, zone, lane_id, pallets,
-           status, created_by_plan_id, moved_from_id, created_at
-         )
-         VALUES ($1::bigint, $2::bigint, $3, $4, $5, 'ACTIVE', $6::bigint, $7::bigint, $8)`,
-        [m.shipment_id, targetComp.id, targetComp.zone, targetComp.lane_id, m.pallets, plan.id, fromAllocId, now],
-      );
+      await tx.allocation.create({
+        data: {
+          shipment_id: m.from_allocation.shipment_id,
+          trip_compartment_id: targetComp.id,
+          zone: targetComp.zone,
+          lane_id: targetComp.lane_id,
+          pallets: m.pallets,
+          status: "ACTIVE",
+          created_by_plan_id: plan.id,
+          moved_from_id: fromAllocId,
+          created_at: now,
+        },
+      });
     }
 
-    const prev = shipmentMovedTotals.get(first.shipment_id) ?? { moved: 0, fromTotal: 0 };
-    shipmentMovedTotals.set(first.shipment_id, {
+    const sid = first.from_allocation.shipment_id;
+    const prev = shipmentMovedTotals.get(sid) ?? { moved: 0, fromTotal: 0 };
+    shipmentMovedTotals.set(sid, {
       moved: prev.moved + movedSum,
-      fromTotal: prev.fromTotal + Number(first.from_pallets),
+      fromTotal: prev.fromTotal + first.from_allocation.pallets,
     });
   }
 
   for (const [shipmentId, totals] of shipmentMovedTotals) {
     const nextStatus = totals.moved < totals.fromTotal ? "STRANDED" : "RESCUE_APPROVED";
-    await client.query(
-      `UPDATE shipment SET status = $1, version = version + 1 WHERE id = $2::bigint`,
-      [nextStatus, shipmentId],
-    );
+    await tx.shipment.update({
+      where: { id: shipmentId },
+      data: { status: nextStatus, version: { increment: 1 } },
+    });
   }
 
-  if (mode === "OVERRIDE" && oldPlanId) {
-    // Supersede old approved plan FIRST to satisfy uq_plan_approved partial unique index.
-    await client.query(`UPDATE rescue_plan SET status = 'SUPERSEDED' WHERE id = $1::bigint`, [oldPlanId]);
-    await client.query(`UPDATE rescue_plan SET status = 'APPROVED' WHERE id = $1::bigint`, [plan.id]);
+  if (mode === "OVERRIDE" && oldPlanId !== undefined) {
+    await tx.rescue_plan.update({ where: { id: oldPlanId }, data: { status: "SUPERSEDED" } });
+    await tx.rescue_plan.update({ where: { id: plan.id }, data: { status: "APPROVED" } });
   } else {
-    await client.query(`UPDATE rescue_plan SET status = 'APPROVED' WHERE id = $1::bigint`, [plan.id]);
-    await client.query(
-      `UPDATE rescue_plan SET status = 'SUPERSEDED'
-       WHERE incident_id = $1::bigint AND id <> $2::bigint AND status = 'PROPOSED'`,
-      [incident.id, plan.id],
-    );
+    await tx.rescue_plan.update({ where: { id: plan.id }, data: { status: "APPROVED" } });
+    await tx.rescue_plan.updateMany({
+      where: { incident_id: incident.id, id: { not: plan.id }, status: "PROPOSED" },
+      data: { status: "SUPERSEDED" },
+    });
   }
-
-  const updatedIncRes = await client.query<{ version: number; audit_seq: number }>(
-    mode === "APPROVE"
-      ? `UPDATE incident SET status = 'APPROVED', version = version + 1, audit_seq = audit_seq + 1
-         WHERE id = $1::bigint RETURNING version, audit_seq`
-      : `UPDATE incident SET version = version + 1, audit_seq = audit_seq + 1
-         WHERE id = $1::bigint RETURNING version, audit_seq`,
-    [incident.id],
-  );
-  const { version: newVersion, audit_seq: newSeq } = updatedIncRes.rows[0]!;
 
   const auditAction = mode === "APPROVE" ? "RESCUE_APPROVED" : "RESCUE_OVERRIDDEN";
   const auditDetails =
     mode === "APPROVE"
       ? {
-          planId: plan.id,
+          planId: plan.id.toString(),
           strategy: plan.strategy,
           palletsPlaced: plan.pallets_placed,
           palletsStranded: plan.pallets_stranded,
           fullRescue: plan.full_rescue,
         }
-      : { oldPlanId, newPlanId: plan.id, strategy: plan.strategy };
+      : { oldPlanId: oldPlanId?.toString(), newPlanId: plan.id.toString(), strategy: plan.strategy };
 
-  await client.query(
-    `INSERT INTO audit_event (
-       occurred_at, incident_id, seq, actor, action, outcome, request_id, details
-     )
-     VALUES ($1, $2::bigint, $3, $4, $5, 'APPROVED', $6, $7::jsonb)`,
-    [now, incident.id, newSeq, actor, auditAction, requestId ?? null, JSON.stringify(auditDetails)],
-  );
+  await tx.audit_event.create({
+    data: {
+      occurred_at: now,
+      incident_id: incident.id,
+      seq: newSeq,
+      actor,
+      action: auditAction,
+      outcome: "APPROVED",
+      request_id: requestId ?? null,
+      details: auditDetails as object,
+    },
+  });
 
   const srcInfo = compById.get(incident.trip_compartment_id);
   const invalidateKey = srcInfo
-    ? { laneCode: `${srcInfo.origin_code}-${srcInfo.dest_code}`, zone: srcInfo.zone }
+    ? { laneCode: `${srcInfo.lane.origin_hub.code}-${srcInfo.lane.destination_hub.code}`, zone: srcInfo.zone }
     : null;
 
-  return { kind: "applied", version: newVersion, auditSeq: newSeq, invalidateKey };
+  return { version: newVersion, auditSeq: newSeq, invalidateKey };
 }

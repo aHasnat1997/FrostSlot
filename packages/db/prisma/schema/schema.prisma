@@ -243,8 +243,8 @@ model rescue_plan {
   advisor          String      @default("RULES")
   pallets_total    Int         @db.SmallInt
   pallets_placed   Int         @db.SmallInt
-  pallets_stranded Int         @db.SmallInt
-  full_rescue      Boolean
+  pallets_stranded Int         @default(dbgenerated()) @db.SmallInt
+  full_rescue      Boolean     @default(dbgenerated())
   done_by          DateTime    @db.Timestamptz
   spare_slots      Int         @db.SmallInt
   score            Decimal?    @db.Decimal(8, 4)
@@ -300,6 +300,9 @@ model outbox {
   payload      Json
   created_at   DateTime  @db.Timestamptz
   published_at DateTime? @db.Timestamptz
+  status       String    @default("PENDING")
+  claimed_by   String?
+  claimed_at   DateTime? @db.Timestamptz
 }
 
 model job_failure {

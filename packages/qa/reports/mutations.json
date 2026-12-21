@@ -1,51 +1,51 @@
 {
   "total": 13,
-  "caught": 13,
-  "survived": 0,
+  "caught": 12,
+  "survived": 1,
   "errors": 0,
-  "passed": true,
-  "measuredAt": "2026-12-21T08:33:07.243Z",
+  "passed": false,
+  "measuredAt": "2026-12-21T11:34:37.014Z",
   "results": [
     {
       "id": "M1",
-      "name": "Remove FOR UPDATE OF tc and drop CHECK (reserved BETWEEN 0 AND capacity)",
+      "name": "Drop OCC version/capacity guard on trip_compartment.updateMany and drop DB CHECK",
       "expectedCatchers": [
         "TC-CON-01"
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1833
+      "durationMs": 2338
     },
     {
       "id": "M2",
-      "name": "Keep CHECK constraint, remove FOR UPDATE OF tc",
+      "name": "Keep DB CHECK constraint, drop OCC version/capacity guard on trip_compartment.updateMany",
       "expectedCatchers": [
         "TC-CON-01"
       ],
-      "status": "CAUGHT",
-      "exitCode": 1,
-      "durationMs": 2120
+      "status": "SURVIVED",
+      "exitCode": 0,
+      "durationMs": 11850
     },
     {
       "id": "M3",
-      "name": "Skip idempotency_key pre-check and in-tx claim",
+      "name": "Skip idempotency_key pre-check and claim",
       "expectedCatchers": [
         "TC-CON-03"
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1605
+      "durationMs": 1778
     },
     {
       "id": "M4",
-      "name": "Skip expectedVersion/status check on approve",
+      "name": "Skip expectedVersion/status check on approve CAS",
       "expectedCatchers": [
         "TC-CON-05",
         "TC-CON-11"
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 2041
+      "durationMs": 2364
     },
     {
       "id": "M5",
@@ -55,28 +55,28 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1689
+      "durationMs": 1950
     },
     {
       "id": "M6",
-      "name": "Reverse compartment lock order (DESC, one row at a time) in approvePlan",
+      "name": "Reverse compartment update order and drop OCC version/capacity guard in approvePlan",
       "expectedCatchers": [
         "TC-CON-06"
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 3904
+      "durationMs": 2089
     },
     {
       "id": "M7",
-      "name": "Commit partial allocations on capacity shortage instead of rolling back",
+      "name": "Commit partial allocations on capacity shortage instead of returning insufficient",
       "expectedCatchers": [
         "TC-BKG-03",
         "TC-CON-02"
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1534
+      "durationMs": 1702
     },
     {
       "id": "M8",
@@ -86,27 +86,27 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 421
+      "durationMs": 425
     },
     {
       "id": "M9",
-      "name": "Trust Redis avail cache to grant capacity without PostgreSQL lock",
+      "name": "Trust Redis avail cache to grant capacity without PostgreSQL check",
       "expectedCatchers": [
         "TC-TRF-05"
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1634
+      "durationMs": 1753
     },
     {
       "id": "M10",
-      "name": "Write RESCUE_APPROVED audit_event outside transaction (after COMMIT)",
+      "name": "Omit RESCUE_APPROVED audit_event from decision transaction",
       "expectedCatchers": [
         "TC-DSP-01"
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1884
+      "durationMs": 1919
     },
     {
       "id": "M11",
@@ -116,7 +116,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 1676
+      "durationMs": 1724
     },
     {
       "id": "M12",
@@ -126,7 +126,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 500
+      "durationMs": 476
     },
     {
       "id": "M13",
@@ -136,7 +136,7 @@
       ],
       "status": "CAUGHT",
       "exitCode": 1,
-      "durationMs": 653
+      "durationMs": 687
     }
   ]
 }

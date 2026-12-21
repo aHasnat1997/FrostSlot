@@ -151,6 +151,16 @@ Only **successful (`201 Created`)** booking responses are persisted on `idempote
   - Reusing the same key with a different payload returns `422 KEY_REUSED`.
   - Submitting a different key with the same `(partner_id, external_ref)` returns `409 DUPLICATE_EXTERNAL_REF`.
 
+## Prisma concurrency & CAS patterns (zero raw SQL in `apps/server/src`)
+
+All runtime data access in `apps/server/src` runs through `PrismaClient` (`@prisma/adapter-pg`). Because Prisma has no `SELECT ... FOR UPDATE` or `SKIP LOCKED`, FrostSlot preserves all five guarantees with these patterns:
+
+1. **P1 — No overselling & all-or-nothing splits (OCC + ascending lock order):** Bookings run inside `prisma.$transaction(..., { isolationLevel: "ReadCommitted" })`. After computing allocations with the pure `allocatePallets()`, `tx.trip_compartment.updateMany({ where: { id, version: readVersion, health: "HEALTHY", reserved: { lte: capacity - n } }, data: { reserved: { increment: n }, version: { increment: 1 } } })` executes strictly in **ascending numeric `BigInt(id)` order** so row locks never deadlock. Any `count !== 1` throws `StaleCapacityError`, rolling back the entire transaction and retrying with short jitter (`Math.max(3, BOOKING_CONCURRENCY_LIMIT)` attempts). PostgreSQL `CHECK (reserved BETWEEN 0 AND capacity)` stays enforced as the final guard (`23514` -> `409`).
+2. **P2 — Idempotency without `ON CONFLICT`:** A short standalone transaction deletes any expired `(partner_id, key)` row and runs `idempotency_key.create(...)`. On `P2002`, the existing row is read: mismatched `request_hash` -> `422 KEY_REUSED`; stored response -> `201` replay; pending claim -> brief jittered poll up to `2.5 s` (so concurrent identical bursts replay `201`), returning `409 IN_PROGRESS` if still active. On booking failure or shortage, the pending claim is deleted. Duplicate `external_ref` and alert `event_id` catch `P2002` cleanly.
+3. **P4 — Competing dispatcher decisions as CAS:** `tx.incident.updateMany({ where: { id, version: expectedVersion, status: ... }, data: { status: ..., version: { increment: 1 }, audit_seq: { increment: 1 } } })` elects at most one winner atomically. Losers (`count === 0`) write `RESCUE_CONFLICT` / `OVERRIDE_BLOCKED` in a separate transaction and return `409`. Target capacity revalidation uses the ascending versioned `updateMany` pattern from P1.
+4. **Outbox relay without `SKIP LOCKED`:** `OutboxRelay` claims batches with `outbox.updateMany({ where: { id: { in: ids }, status: "PENDING" }, data: { status: "PUBLISHING", claimed_by, claimed_at } })`. Rows published to BullMQ advance to `PUBLISHED`; Redis failures revert them to `PENDING`; claims stuck in `PUBLISHING` for `> 30 s` are reclaimed automatically.
+5. **Gapless audit sequence:** Every incident `audit_event.seq` comes directly from the winning `incident.update`/`updateMany` `audit_seq: { increment: 1 }` value, never from `count()`.
+
 ## AI boundary
 
 1. **Deterministic planner** (`packages/domain/src/planner.ts`) generates valid plans respecting capacity, zone, lane, compartment health, ETA, and spoilage deadline.

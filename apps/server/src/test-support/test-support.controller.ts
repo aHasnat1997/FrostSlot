@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { seedDemoFleet } from "@FrostSlot/db";
 import { env } from "@FrostSlot/env/server";
 import {
   Body,
@@ -16,22 +15,6 @@ import Redis from "ioredis";
 import { ClockService } from "../common/clock.service";
 import { DatabaseService } from "../common/database.service";
 import { InFlightTracker } from "./in-flight.middleware";
-
-function resolveSeedSqlPath(): string {
-  const candidates = [
-    process.env.SEED_SQL_PATH,
-    path.resolve(import.meta.dirname, "..", "..", "..", "docs", "frostslot-seed.sql"),
-    path.resolve(import.meta.dirname, "..", "..", "..", "..", "docs", "frostslot-seed.sql"),
-    path.resolve(process.cwd(), "docs", "frostslot-seed.sql"),
-    path.resolve(process.cwd(), "..", "..", "docs", "frostslot-seed.sql"),
-  ].filter((p): p is string => Boolean(p));
-
-  const found = candidates.find((p) => existsSync(p));
-  if (!found) {
-    throw new Error(`Could not locate docs/frostslot-seed.sql in: ${candidates.join(", ")}`);
-  }
-  return found;
-}
 
 function assertDemoMode(): void {
   if (env.DEMO_MODE !== "true") {
@@ -93,29 +76,11 @@ export class TestSupportController {
     this.clock.reset();
     this.inFlight.reset();
 
-    await this.db.pool.query(`
-      TRUNCATE TABLE
-        audit_event,
-        outbox,
-        job_failure,
-        rescue_plan_move,
-        rescue_plan,
-        alert,
-        incident,
-        idempotency_key,
-        allocation,
-        shipment,
-        trip_compartment,
-        trip,
-        truck,
-        partner,
-        lane,
-        hub
-      RESTART IDENTITY CASCADE
-    `);
-
-    const seedSql = readFileSync(resolveSeedSqlPath(), "utf8");
-    await this.db.pool.query(seedSql);
+    // Statement-level trigger `trg_reset_demo_before_hub_delete` truncates all
+    // dependent tables cleanly (including append-only audit_event) while keeping
+    // row-level `trg_audit_immutable` active for TC-AUD-02.
+    await this.db.prisma.hub.deleteMany();
+    await seedDemoFleet(this.db.prisma, this.clock.now());
 
     try {
       const redis = new Redis(env.REDIS_URL, {

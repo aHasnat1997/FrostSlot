@@ -1,4 +1,6 @@
-import type { Pool } from "pg";
+import type { PrismaClient } from "@FrostSlot/db";
+
+import { isPrismaUniqueViolation } from "../common/prisma-errors";
 
 export interface AlertJobPayload {
   alertId: string;
@@ -13,178 +15,140 @@ export interface AlertJobPayload {
 }
 
 export interface ProcessAlertOptions {
-  pool: Pool;
+  prisma: PrismaClient;
   clock: () => Date;
   onCompartmentFailed?: (laneCode: string, zone: string) => Promise<void>;
 }
 
 /**
- * Idempotently opens/reuses the compartment incident, marks cooling-failed
- * compartments `FAILED` and their active `BOOKED` shipments `AT_RISK`, and emits
- * exactly one `'rescue-planning'` outbox event per new incident (`DATABASE.md §6.3`).
+ * Idempotently opens/reuses the compartment incident via `uq_incident_open`,
+ * marks cooling-failed compartments `FAILED` and their active `BOOKED` shipments
+ * `AT_RISK`, and emits exactly one `'rescue-planning'` outbox event per new
+ * incident using pure Prisma (`C7`).
  */
 export async function processAlertJob(
   payload: AlertJobPayload,
   options: ProcessAlertOptions,
 ): Promise<{ incidentId: string; created: boolean }> {
-  const client = await options.pool.connect();
-  let inTx = false;
-  let failedLaneCacheKey: { laneCode: string; zone: string } | null = null;
+  const compId = BigInt(payload.tripCompartmentId);
+  const comp = await options.prisma.trip_compartment.findUnique({
+    where: { id: compId },
+    include: {
+      lane: {
+        include: {
+          origin_hub: { select: { code: true } },
+          destination_hub: { select: { code: true } },
+        },
+      },
+    },
+  });
+  if (!comp) {
+    throw new Error(`Compartment ${payload.tripCompartmentId} not found`);
+  }
+
+  const now = options.clock();
+  const occurredAt = new Date(payload.occurredAt);
+  const holdMinutes = payload.holdMinutes ?? 60;
+  const spoilageDeadline = new Date(occurredAt.getTime() + holdMinutes * 60_000);
+
+  let incidentId: bigint;
+  let created = false;
 
   try {
-    await client.query("BEGIN");
-    inTx = true;
-
-    const compRes = await client.query<{
-      id: string;
-      zone: "CHILLED" | "FROZEN";
-      origin_code: string;
-      dest_code: string;
-    }>(
-      `SELECT
-         tc.id::text AS id,
-         tc.zone,
-         oh.code AS origin_code,
-         dh.code AS dest_code
-       FROM trip_compartment tc
-       JOIN lane l ON l.id = tc.lane_id
-       JOIN hub oh ON oh.id = l.origin_hub_id
-       JOIN hub dh ON dh.id = l.destination_hub_id
-       WHERE tc.id = $1::bigint
-       FOR UPDATE OF tc`,
-      [payload.tripCompartmentId],
-    );
-
-    if (compRes.rows.length === 0) {
-      throw new Error(`Compartment ${payload.tripCompartmentId} not found`);
+    const inc = await options.prisma.incident.create({
+      data: {
+        trip_compartment_id: comp.id,
+        kind: payload.type,
+        spoilage_deadline: spoilageDeadline,
+        opened_at: now,
+      },
+      select: { id: true },
+    });
+    incidentId = inc.id;
+    created = true;
+  } catch (err) {
+    if (!isPrismaUniqueViolation(err)) throw err;
+    const existing = await options.prisma.incident.findFirst({
+      where: { trip_compartment_id: comp.id, status: { not: "COMPLETED" } },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new Error(`Failed to resolve open incident for compartment ${comp.id.toString()}`);
     }
-    const comp = compRes.rows[0]!;
-    const now = options.clock();
-    const occurredAt = new Date(payload.occurredAt);
-    const holdMinutes = payload.holdMinutes ?? 60;
-    const spoilageDeadline = new Date(occurredAt.getTime() + holdMinutes * 60_000);
+    incidentId = existing.id;
+  }
 
-    const incInsertRes = await client.query<{ id: string }>(
-      `INSERT INTO incident (trip_compartment_id, kind, spoilage_deadline, opened_at)
-       VALUES ($1::bigint, $2, $3, $4)
-       ON CONFLICT (trip_compartment_id) WHERE status <> 'COMPLETED' DO NOTHING
-       RETURNING id::text AS id`,
-      [comp.id, payload.type, spoilageDeadline, now],
-    );
-
-    const created = incInsertRes.rows.length > 0;
-    let incidentId: string;
-    if (created) {
-      incidentId = incInsertRes.rows[0]!.id;
-    } else {
-      const existingInc = await client.query<{ id: string }>(
-        `SELECT id::text AS id
-         FROM incident
-         WHERE trip_compartment_id = $1::bigint AND status <> 'COMPLETED'
-         LIMIT 1`,
-        [comp.id],
-      );
-      if (existingInc.rows.length === 0) {
-        throw new Error(`Failed to resolve open incident for compartment ${comp.id}`);
-      }
-      incidentId = existingInc.rows[0]!.id;
-    }
-
+  await options.prisma.$transaction(async (tx) => {
     if (payload.alertId) {
-      await client.query(
-        `UPDATE alert
-         SET incident_id = $1::bigint
-         WHERE id = $2::bigint AND incident_id IS NULL`,
-        [incidentId, payload.alertId],
-      );
+      await tx.alert.updateMany({
+        where: { id: BigInt(payload.alertId), incident_id: null },
+        data: { incident_id: incidentId },
+      });
     }
 
     if (payload.type === "COOLING_FAILURE") {
-      await client.query(
-        `UPDATE trip_compartment
-         SET health = 'FAILED', version = version + 1
-         WHERE id = $1::bigint AND health <> 'FAILED'`,
-        [comp.id],
-      );
+      await tx.trip_compartment.updateMany({
+        where: { id: comp.id, health: { not: "FAILED" } },
+        data: { health: "FAILED", version: { increment: 1 } },
+      });
 
-      await client.query(
-        `UPDATE shipment s
-         SET status = 'AT_RISK', version = s.version + 1
-         FROM allocation a
-         WHERE a.shipment_id = s.id
-           AND a.trip_compartment_id = $1::bigint
-           AND a.status = 'ACTIVE'
-           AND s.status = 'BOOKED'`,
-        [comp.id],
-      );
-
-      failedLaneCacheKey = {
-        laneCode: `${comp.origin_code}-${comp.dest_code}`,
-        zone: comp.zone,
-      };
+      const activeAllocs = await tx.allocation.findMany({
+        where: { trip_compartment_id: comp.id, status: "ACTIVE" },
+        select: { shipment_id: true },
+      });
+      const shipmentIds = [...new Set(activeAllocs.map((a) => a.shipment_id))];
+      if (shipmentIds.length > 0) {
+        await tx.shipment.updateMany({
+          where: { id: { in: shipmentIds }, status: "BOOKED" },
+          data: { status: "AT_RISK", version: { increment: 1 } },
+        });
+      }
     }
 
     if (created) {
-      const seqRes = await client.query<{ audit_seq: number }>(
-        `UPDATE incident
-         SET audit_seq = audit_seq + 1
-         WHERE id = $1::bigint
-         RETURNING audit_seq`,
-        [incidentId],
-      );
-      await client.query(
-        `INSERT INTO audit_event (
-           occurred_at, incident_id, seq, actor, action, outcome, details
-         )
-         VALUES ($1, $2::bigint, $3, 'iot-sensor', 'INCIDENT_OPENED', 'OPENED', $4::jsonb)`,
-        [
-          now,
-          incidentId,
-          seqRes.rows[0]!.audit_seq,
-          JSON.stringify({
+      const updatedInc = await tx.incident.update({
+        where: { id: incidentId },
+        data: { audit_seq: { increment: 1 } },
+        select: { audit_seq: true },
+      });
+
+      await tx.audit_event.create({
+        data: {
+          occurred_at: now,
+          incident_id: incidentId,
+          seq: updatedInc.audit_seq,
+          actor: "iot-sensor",
+          action: "INCIDENT_OPENED",
+          outcome: "OPENED",
+          details: {
             eventId: payload.eventId,
             kind: payload.type,
             zone: comp.zone,
             spoilageDeadline: spoilageDeadline.toISOString(),
-          }),
-        ],
-      );
+          },
+        },
+      });
 
-      await client.query(
-        `INSERT INTO outbox (topic, payload, created_at)
-         VALUES ('rescue-planning', $1::jsonb, $2)`,
-        [
-          JSON.stringify({
-            incidentId,
-            tripCompartmentId: comp.id,
+      await tx.outbox.create({
+        data: {
+          topic: "rescue-planning",
+          status: "PENDING",
+          created_at: now,
+          payload: {
+            incidentId: incidentId.toString(),
+            tripCompartmentId: comp.id.toString(),
             kind: payload.type,
             spoilageDeadline: spoilageDeadline.toISOString(),
-          }),
-          now,
-        ],
-      );
+          },
+        },
+      });
     }
+  });
 
-    await client.query("COMMIT");
-    inTx = false;
-
-    if (failedLaneCacheKey && options.onCompartmentFailed) {
-      await options
-        .onCompartmentFailed(failedLaneCacheKey.laneCode, failedLaneCacheKey.zone)
-        .catch(() => {});
-    }
-
-    return { incidentId, created };
-  } catch (err) {
-    if (inTx) {
-      try {
-        await client.query("ROLLBACK");
-      } catch {
-        // Ignore rollback cleanup failure.
-      }
-    }
-    throw err;
-  } finally {
-    client.release();
+  if (payload.type === "COOLING_FAILURE" && options.onCompartmentFailed) {
+    const laneCode = `${comp.lane.origin_hub.code}-${comp.lane.destination_hub.code}`;
+    await options.onCompartmentFailed(laneCode, comp.zone).catch(() => {});
   }
+
+  return { incidentId: incidentId.toString(), created };
 }

@@ -1,68 +1,58 @@
-import type { PoolClient } from "pg";
+import type { PrismaClient } from "@FrostSlot/db";
 
 /**
  * Records dispatcher conflict, stale-plan, or blocked-override audit rows in a
  * separate committed transaction so rollbacks never lose the audit trail.
  */
 export async function writeConflictAudit(
-  client: PoolClient,
+  prisma: PrismaClient,
   params: {
-    incidentId: string;
+    incidentId: bigint;
     actor: string;
     action: "RESCUE_CONFLICT" | "RESCUE_STALE" | "OVERRIDE_BLOCKED";
     requestId?: string;
     details: Record<string, unknown>;
-    stalePlanId?: string;
+    stalePlanId?: bigint;
     replanPayload?: Record<string, unknown>;
     now: Date;
   },
 ): Promise<void> {
-  try {
-    await client.query("BEGIN");
-
-    if (params.stalePlanId) {
-      await client.query(
-        `UPDATE rescue_plan SET status = 'STALE' WHERE id = $1::bigint`,
-        [params.stalePlanId],
-      );
+  await prisma.$transaction(async (tx) => {
+    if (params.stalePlanId !== undefined) {
+      await tx.rescue_plan.update({
+        where: { id: params.stalePlanId },
+        data: { status: "STALE" },
+      });
     }
 
-    const seqRes = await client.query<{ audit_seq: number }>(
-      `UPDATE incident
-       SET audit_seq = audit_seq + 1
-       WHERE id = $1::bigint
-       RETURNING audit_seq`,
-      [params.incidentId],
-    );
-    const seq = seqRes.rows[0]?.audit_seq ?? 1;
+    const updatedInc = await tx.incident.update({
+      where: { id: params.incidentId },
+      data: { audit_seq: { increment: 1 } },
+      select: { audit_seq: true },
+    });
 
-    await client.query(
-      `INSERT INTO audit_event (
-         occurred_at, incident_id, seq, actor, action, outcome, request_id, details
-       )
-       VALUES ($1, $2::bigint, $3, $4, $5, 'REJECTED', $6, $7::jsonb)`,
-      [
-        params.now,
-        params.incidentId,
-        seq,
-        params.actor,
-        params.action,
-        params.requestId ?? null,
-        JSON.stringify(params.details),
-      ],
-    );
+    await tx.audit_event.create({
+      data: {
+        occurred_at: params.now,
+        incident_id: params.incidentId,
+        seq: updatedInc.audit_seq,
+        actor: params.actor,
+        action: params.action,
+        outcome: "REJECTED",
+        request_id: params.requestId ?? null,
+        details: params.details as object,
+      },
+    });
 
     if (params.replanPayload) {
-      await client.query(
-        `INSERT INTO outbox (topic, payload, created_at)
-         VALUES ('rescue-planning', $1::jsonb, $2)`,
-        [JSON.stringify(params.replanPayload), params.now],
-      );
+      await tx.outbox.create({
+        data: {
+          topic: "rescue-planning",
+          payload: params.replanPayload as object,
+          created_at: params.now,
+          status: "PENDING",
+        },
+      });
     }
-
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw err;
-  }
+  });
 }

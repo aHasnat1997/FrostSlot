@@ -24,6 +24,7 @@ export default defineConfig({
   schema: path.join("prisma", "schema"),
   migrations: {
     path: path.join("prisma", "migrations"),
+    seed: "bun run ./src/seed.ts",
   },
   datasource: {
     url: process.env.DATABASE_URL ?? GENERATE_ONLY_PLACEHOLDER_URL,

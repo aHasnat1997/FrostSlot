@@ -6,7 +6,6 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import type { PoolClient } from "pg";
 import * as z from "zod";
 
 import { ClockService } from "../common/clock.service";
@@ -16,9 +15,9 @@ import { BoundedSemaphore } from "../common/semaphore";
 import { assertPositiveBigIntId } from "../common/validation";
 import {
   type IncidentRecord,
-  type PlanRecord,
-  type ReleasedAllocationRow,
+  PlanStaleRollbackError,
   revalidateAndApplyPlan,
+  StaleCompartmentVersionError,
   writeConflictAudit,
 } from "./plan-revalidator";
 
@@ -36,10 +35,22 @@ const pickupSchema = z.object({
   requestId: z.string().trim().min(1).optional(),
 });
 
+class VersionConflictSignal extends Error {
+  constructor(readonly incident: IncidentRecord) {
+    super("VERSION_CONFLICT");
+  }
+}
+
+class AlreadyPickedUpSignal extends Error {
+  constructor(readonly incident: IncidentRecord) {
+    super("ALREADY_PICKED_UP");
+  }
+}
+
 /**
- * Dispatcher decision service providing thin atomic wrappers (`approvePlan`,
- * `overridePlan`, `completePickup`) around `revalidateAndApplyPlan` with strict
- * lock ordering: incident first, then compartments by ascending numeric ID.
+ * Dispatcher decision service using Prisma compare-and-swap (`updateMany`) on
+ * `incident` (`version`, `status`, `audit_seq`) and ascending versioned updates
+ * on `trip_compartment` inside `ReadCommitted` transactions (`C2`, `C7`).
  */
 @Injectable()
 export class DispatcherService {
@@ -51,37 +62,31 @@ export class DispatcherService {
     @Inject(RedisService) private readonly redis: RedisService,
   ) {}
 
-  private async lockIncident(client: PoolClient, incidentId: string): Promise<IncidentRecord> {
-    const res = await client.query<IncidentRecord>(
-      `SELECT id::text AS id, trip_compartment_id::text AS trip_compartment_id,
-              kind, status, version, spoilage_deadline
-       FROM incident
-       WHERE id = $1::bigint
-       FOR UPDATE`,
-      [incidentId],
-    );
-    if (res.rows.length === 0) {
-      throw new NotFoundException({
-        code: "INCIDENT_NOT_FOUND",
-        message: `Incident ${incidentId} not found`,
-      });
+  private parseApproveInput(incidentId: string, rawBody: unknown, code: string) {
+    const validId = BigInt(assertPositiveBigIntId(incidentId, "incidentId"));
+    const parsed = approveSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new BadRequestException({ code, message: parsed.error.issues.map((i) => i.message).join("; ") });
     }
-    return res.rows[0]!;
+    return {
+      incidentId: validId,
+      input: { ...parsed.data, planId: BigInt(assertPositiveBigIntId(parsed.data.planId, "planId")) },
+      now: this.clock.now(),
+    };
   }
 
-  private async rejectVersionConflict(
-    client: PoolClient,
+  private async rejectConflict(
     incident: IncidentRecord,
-    params: { actor: string; requestId?: string; planId?: string; expectedVersion: number; now: Date },
+    params: { actor: string; requestId?: string; planId?: bigint; expectedVersion: number; now: Date },
   ): Promise<never> {
-    await writeConflictAudit(client, {
+    await writeConflictAudit(this.db.prisma, {
       incidentId: incident.id,
       actor: params.actor,
       action: "RESCUE_CONFLICT",
       requestId: params.requestId,
       now: params.now,
       details: {
-        ...(params.planId ? { planId: params.planId } : {}),
+        ...(params.planId !== undefined ? { planId: params.planId.toString() } : {}),
         expectedVersion: params.expectedVersion,
         actualVersion: incident.version,
         actualStatus: incident.status,
@@ -89,139 +94,96 @@ export class DispatcherService {
     });
     throw new ConflictException({
       code: "VERSION_CONFLICT",
-      message: `Incident ${incident.id} is at version ${incident.version} (${incident.status})`,
+      message: `Incident ${incident.id.toString()} is at version ${incident.version} (${incident.status})`,
       actualVersion: incident.version,
       actualStatus: incident.status,
     });
   }
 
-  private async rejectStalePlan(
-    client: PoolClient,
+  private async rejectStale(
     incident: IncidentRecord,
-    planId: string,
+    planId: bigint,
     reason: string,
     params: { actor: string; requestId?: string; now: Date },
   ): Promise<never> {
-    await writeConflictAudit(client, {
+    await writeConflictAudit(this.db.prisma, {
       incidentId: incident.id,
       actor: params.actor,
       action: "RESCUE_STALE",
       requestId: params.requestId,
       now: params.now,
-      details: { planId, reason },
+      details: { planId: planId.toString(), reason },
       stalePlanId: planId,
       replanPayload: {
-        incidentId: incident.id,
-        tripCompartmentId: incident.trip_compartment_id,
+        incidentId: incident.id.toString(),
+        tripCompartmentId: incident.trip_compartment_id.toString(),
         kind: incident.kind,
-        spoilageDeadline: new Date(incident.spoilage_deadline).toISOString(),
+        spoilageDeadline: incident.spoilage_deadline.toISOString(),
       },
     });
     throw new ConflictException({ code: "PLAN_STALE", message: reason });
   }
 
-  private async withDecisionTx<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return this.semaphore.withPermit(async () => {
-      const client = await this.db.pool.connect();
+  private async runWithVersionRetry<T>(fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; attempt <= 6; attempt++) {
       try {
-        return await fn(client);
-      } finally {
-        client.release();
+        return await fn();
+      } catch (err) {
+        if (err instanceof StaleCompartmentVersionError && attempt < 6) {
+          await new Promise<void>((r) => setTimeout(r, 3 + Math.floor(Math.random() * 12)));
+          continue;
+        }
+        throw err;
       }
-    });
-  }
-
-  private parseApproveInput(incidentId: string, rawBody: unknown, code: string) {
-    const validIncidentId = assertPositiveBigIntId(incidentId, "incidentId");
-    const parsed = approveSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      throw new BadRequestException({ code, message: parsed.error.issues.map((i) => i.message).join("; ") });
     }
-    return {
-      validIncidentId,
-      input: { ...parsed.data, planId: assertPositiveBigIntId(parsed.data.planId, "planId") },
-      now: this.clock.now(),
-    };
+    throw new ConflictException({ code: "PLAN_STALE", message: "Concurrent capacity contention" });
   }
 
-  async approvePlan(incidentId: string, rawBody: unknown) {
-    const { validIncidentId, input, now } = this.parseApproveInput(incidentId, rawBody, "INVALID_APPROVE_PAYLOAD");
-    return this.withDecisionTx(async (client) => {
-      let inTx = false;
+  async approvePlan(incidentIdStr: string, rawBody: unknown) {
+    const { incidentId, input, now } = this.parseApproveInput(incidentIdStr, rawBody, "INVALID_APPROVE_PAYLOAD");
+
+    return this.semaphore.withPermit(async () => {
+      let cachedIncident: IncidentRecord | null = null;
       try {
-        await client.query("BEGIN");
-        inTx = true;
-
-        const incident = await this.lockIncident(client, validIncidentId);
-        if (incident.version !== input.expectedVersion || incident.status !== "AWAITING_APPROVAL") {
-          await client.query("ROLLBACK");
-          inTx = false;
-          await this.rejectVersionConflict(client, incident, { ...input, now });
-        }
-
-        const planRes = await client.query<PlanRecord>(
-          `SELECT id::text AS id, status, full_rescue, pallets_total, pallets_placed,
-                  pallets_stranded, done_by, strategy
-           FROM rescue_plan WHERE id = $1::bigint AND incident_id = $2::bigint`,
-          [input.planId, incident.id],
+        const result = await this.runWithVersionRetry(() =>
+          this.db.prisma.$transaction(async (tx) => {
+            const incident = await tx.incident.findUnique({ where: { id: incidentId } });
+            if (!incident) throw new NotFoundException({ code: "INCIDENT_NOT_FOUND", message: `Incident ${incidentIdStr} not found` });
+            cachedIncident = incident;
+            const cas = await tx.incident.updateMany({
+              where: { id: incidentId, version: input.expectedVersion, status: "AWAITING_APPROVAL" },
+              data: { status: "APPROVED", version: { increment: 1 }, audit_seq: { increment: 1 } },
+            });
+            if (cas.count !== 1) throw new VersionConflictSignal((await tx.incident.findUnique({ where: { id: incidentId } })) ?? incident);
+            const updatedInc = await tx.incident.findUniqueOrThrow({ where: { id: incidentId } });
+            const plan = await tx.rescue_plan.findFirst({ where: { id: input.planId, incident_id: incident.id } });
+            if (!plan) throw new NotFoundException({ code: "PLAN_NOT_FOUND", message: `Plan ${input.planId.toString()} not found for incident ${incident.id.toString()}` });
+            if (!plan.full_rescue && input.confirmPartial !== true) {
+              throw new BadRequestException({ code: "PARTIAL_CONFIRMATION_REQUIRED", message: "Approving a partial rescue plan requires confirmPartial: true", palletsStranded: plan.pallets_stranded });
+            }
+            const applied = await revalidateAndApplyPlan(tx, {
+              mode: "APPROVE", incident, plan, newVersion: updatedInc.version, newSeq: updatedInc.audit_seq, actor: input.actor, requestId: input.requestId, now,
+            });
+            return { applied, plan, incident };
+          }, { isolationLevel: "ReadCommitted", maxWait: 10_000, timeout: 15_000 }),
         );
-        if (planRes.rows.length === 0) {
-          throw new NotFoundException({
-            code: "PLAN_NOT_FOUND",
-            message: `Plan ${input.planId} not found for incident ${incident.id}`,
-          });
-        }
-        const plan = planRes.rows[0]!;
-        if (!plan.full_rescue && input.confirmPartial !== true) {
-          throw new BadRequestException({
-            code: "PARTIAL_CONFIRMATION_REQUIRED",
-            message: "Approving a partial rescue plan requires confirmPartial: true",
-            palletsStranded: plan.pallets_stranded,
-          });
-        }
-
-        const outcome = await revalidateAndApplyPlan(client, {
-          mode: "APPROVE",
-          incident,
-          plan,
-          actor: input.actor,
-          requestId: input.requestId,
-          now,
-        });
-        if (outcome.kind === "stale") {
-          await client.query("ROLLBACK");
-          inTx = false;
-          await this.rejectStalePlan(client, incident, plan.id, outcome.reason, { ...input, now });
-        }
-
-        await client.query("COMMIT");
-        inTx = false;
-        if (outcome.invalidateKey) {
-          await this.redis.invalidateAvailability(outcome.invalidateKey.laneCode, outcome.invalidateKey.zone);
-        }
-        void this.redis.publishRealtimeEvent({
-          type: "rescue:decision",
-          payload: { incidentId: incident.id, action: "RESCUE_APPROVED", planId: plan.id },
-        });
+        if (result.applied.invalidateKey) await this.redis.invalidateAvailability(result.applied.invalidateKey.laneCode, result.applied.invalidateKey.zone);
+        void this.redis.publishRealtimeEvent({ type: "rescue:decision", payload: { incidentId: result.incident.id.toString(), action: "RESCUE_APPROVED", planId: result.plan.id.toString() } });
         return {
-          incidentId: incident.id,
-          planId: plan.id,
-          status: "APPROVED",
-          version: outcome.version,
-          auditSeq: outcome.auditSeq,
-          fullRescue: plan.full_rescue,
-          palletsPlaced: plan.pallets_placed,
-          palletsStranded: plan.pallets_stranded,
+          incidentId: result.incident.id.toString(), planId: result.plan.id.toString(), status: "APPROVED",
+          version: result.applied.version, auditSeq: result.applied.auditSeq,
+          fullRescue: result.plan.full_rescue, palletsPlaced: result.plan.pallets_placed, palletsStranded: result.plan.pallets_stranded,
         };
       } catch (err) {
-        if (inTx) await client.query("ROLLBACK").catch(() => {});
+        if (err instanceof VersionConflictSignal) await this.rejectConflict(err.incident, { ...input, now });
+        if (err instanceof PlanStaleRollbackError && cachedIncident) await this.rejectStale(cachedIncident, input.planId, err.reason, { ...input, now });
         throw err;
       }
     });
   }
 
-  async completePickup(incidentId: string, rawBody: unknown) {
-    const validIncidentId = assertPositiveBigIntId(incidentId, "incidentId");
+  async completePickup(incidentIdStr: string, rawBody: unknown) {
+    const incidentId = BigInt(assertPositiveBigIntId(incidentIdStr, "incidentId"));
     const parsed = pickupSchema.safeParse(rawBody);
     if (!parsed.success) {
       throw new BadRequestException({
@@ -232,168 +194,197 @@ export class DispatcherService {
     const input = parsed.data;
     const now = this.clock.now();
 
-    return this.withDecisionTx(async (client) => {
-      let inTx = false;
+    return this.semaphore.withPermit(async () => {
       try {
-        await client.query("BEGIN");
-        inTx = true;
-        const incident = await this.lockIncident(client, validIncidentId);
-        if (incident.status === "COMPLETED") {
-          await client.query("ROLLBACK");
-          inTx = false;
-          await writeConflictAudit(client, {
-            incidentId: incident.id,
+        const result = await this.db.prisma.$transaction(async (tx) => {
+          const incident = await tx.incident.findUnique({ where: { id: incidentId } });
+          if (!incident) {
+            throw new NotFoundException({ code: "INCIDENT_NOT_FOUND", message: `Incident ${incidentIdStr} not found` });
+          }
+
+          const cas = await tx.incident.updateMany({
+            where: { id: incidentId, version: input.expectedVersion, status: "APPROVED" },
+            data: { status: "COMPLETED", resolved_at: now, version: { increment: 1 }, audit_seq: { increment: 1 } },
+          });
+          if (cas.count !== 1) {
+            const latest = (await tx.incident.findUnique({ where: { id: incidentId } })) ?? incident;
+            if (latest.status === "COMPLETED") throw new AlreadyPickedUpSignal(latest);
+            throw new VersionConflictSignal(latest);
+          }
+
+          const updatedInc = await tx.incident.findUniqueOrThrow({ where: { id: incidentId } });
+          const activePlanAllocs = await tx.allocation.findMany({
+            where: {
+              status: "ACTIVE",
+              created_by_plan: { incident_id: incidentId, status: "APPROVED" },
+            },
+            select: { shipment_id: true },
+          });
+          const shipmentIds = [...new Set(activePlanAllocs.map((a) => a.shipment_id))];
+          if (shipmentIds.length > 0) {
+            await tx.shipment.updateMany({
+              where: { id: { in: shipmentIds }, status: "RESCUE_APPROVED" },
+              data: { status: "RESCUED", version: { increment: 1 } },
+            });
+          }
+
+          await tx.audit_event.create({
+            data: {
+              occurred_at: now,
+              incident_id: incidentId,
+              seq: updatedInc.audit_seq,
+              actor: input.actor,
+              action: "PICKUP_COMPLETED",
+              outcome: "APPROVED",
+              request_id: input.requestId ?? null,
+              details: {},
+            },
+          });
+          return updatedInc;
+        });
+
+        void this.redis.publishRealtimeEvent({
+          type: "rescue:decision",
+          payload: { incidentId: incidentId.toString(), action: "PICKUP_COMPLETED" },
+        });
+        return {
+          incidentId: incidentId.toString(),
+          status: "COMPLETED",
+          version: result.version,
+          auditSeq: result.audit_seq,
+        };
+      } catch (err) {
+        if (err instanceof AlreadyPickedUpSignal) {
+          await writeConflictAudit(this.db.prisma, {
+            incidentId: err.incident.id,
             actor: input.actor,
             action: "RESCUE_CONFLICT",
             requestId: input.requestId,
             now,
-            details: { expectedVersion: input.expectedVersion, actualStatus: incident.status },
+            details: { expectedVersion: input.expectedVersion, actualStatus: err.incident.status },
           });
           throw new ConflictException({
             code: "ALREADY_PICKED_UP",
-            message: `Incident ${incident.id} is already COMPLETED`,
+            message: `Incident ${err.incident.id.toString()} is already COMPLETED`,
           });
         }
-        if (incident.status !== "APPROVED" || incident.version !== input.expectedVersion) {
-          await client.query("ROLLBACK");
-          inTx = false;
-          await this.rejectVersionConflict(client, incident, { ...input, now });
+        if (err instanceof VersionConflictSignal) {
+          await this.rejectConflict(err.incident, { ...input, now });
         }
-
-        await client.query(
-          `UPDATE shipment s SET status = 'RESCUED', version = s.version + 1
-           FROM allocation a JOIN rescue_plan rp ON rp.id = a.created_by_plan_id
-           WHERE rp.incident_id = $1::bigint AND rp.status = 'APPROVED'
-             AND a.shipment_id = s.id AND a.status = 'ACTIVE' AND s.status = 'RESCUE_APPROVED'`,
-          [incident.id],
-        );
-        const updatedIncRes = await client.query<{ version: number; audit_seq: number }>(
-          `UPDATE incident SET status = 'COMPLETED', resolved_at = $1, version = version + 1, audit_seq = audit_seq + 1
-           WHERE id = $2::bigint RETURNING version, audit_seq`,
-          [now, incident.id],
-        );
-        const { version: newVersion, audit_seq: newSeq } = updatedIncRes.rows[0]!;
-        await client.query(
-          `INSERT INTO audit_event (occurred_at, incident_id, seq, actor, action, outcome, request_id, details)
-           VALUES ($1, $2::bigint, $3, $4, 'PICKUP_COMPLETED', 'APPROVED', $5, '{}'::jsonb)`,
-          [now, incident.id, newSeq, input.actor, input.requestId ?? null],
-        );
-        await client.query("COMMIT");
-        inTx = false;
-        void this.redis.publishRealtimeEvent({
-          type: "rescue:decision",
-          payload: { incidentId: incident.id, action: "PICKUP_COMPLETED" },
-        });
-        return { incidentId: incident.id, status: "COMPLETED", version: newVersion, auditSeq: newSeq };
-      } catch (err) {
-        if (inTx) await client.query("ROLLBACK").catch(() => {});
         throw err;
       }
     });
   }
 
-  async overridePlan(incidentId: string, rawBody: unknown) {
-    const { validIncidentId, input, now } = this.parseApproveInput(incidentId, rawBody, "INVALID_OVERRIDE_PAYLOAD");
-    return this.withDecisionTx(async (client) => {
-      let inTx = false;
+  async overridePlan(incidentIdStr: string, rawBody: unknown) {
+    const { incidentId, input, now } = this.parseApproveInput(incidentIdStr, rawBody, "INVALID_OVERRIDE_PAYLOAD");
+
+    return this.semaphore.withPermit(async () => {
+      let cachedIncident: IncidentRecord | null = null;
       try {
-        await client.query("BEGIN");
-        inTx = true;
-        const incident = await this.lockIncident(client, validIncidentId);
-        if (incident.status === "COMPLETED") {
-          await client.query("ROLLBACK");
-          inTx = false;
-          await writeConflictAudit(client, {
-            incidentId: incident.id,
+        const result = await this.runWithVersionRetry(() =>
+          this.db.prisma.$transaction(async (tx) => {
+            const incident = await tx.incident.findUnique({ where: { id: incidentId } });
+            if (!incident) {
+              throw new NotFoundException({ code: "INCIDENT_NOT_FOUND", message: `Incident ${incidentIdStr} not found` });
+            }
+            cachedIncident = incident;
+
+            const cas = await tx.incident.updateMany({
+              where: { id: incidentId, version: input.expectedVersion, status: "APPROVED" },
+              data: { version: { increment: 1 }, audit_seq: { increment: 1 } },
+            });
+            if (cas.count !== 1) {
+              const latest = (await tx.incident.findUnique({ where: { id: incidentId } })) ?? incident;
+              if (latest.status === "COMPLETED") throw new AlreadyPickedUpSignal(latest);
+              throw new VersionConflictSignal(latest);
+            }
+
+            const updatedInc = await tx.incident.findUniqueOrThrow({ where: { id: incidentId } });
+            const oldPlan = await tx.rescue_plan.findFirst({
+              where: { incident_id: incidentId, status: "APPROVED" },
+              select: { id: true },
+            });
+            if (!oldPlan) {
+              throw new ConflictException({
+                code: "VERSION_CONFLICT",
+                message: `No approved plan found for incident ${incidentId.toString()}`,
+              });
+            }
+            const resolvedNewPlan = await tx.rescue_plan.findFirst({
+              where: { id: input.planId, incident_id: incidentId, NOT: { id: oldPlan.id } },
+            });
+            if (!resolvedNewPlan) {
+              throw new NotFoundException({
+                code: "PLAN_NOT_FOUND",
+                message: `Replacement plan ${input.planId.toString()} not found for incident ${incidentId.toString()}`,
+              });
+            }
+            if (!resolvedNewPlan.full_rescue && input.confirmPartial !== true) {
+              throw new BadRequestException({
+                code: "PARTIAL_CONFIRMATION_REQUIRED",
+                message: "Overriding with a partial rescue plan requires confirmPartial: true",
+                palletsStranded: resolvedNewPlan.pallets_stranded,
+              });
+            }
+
+            const oldAllocs = await tx.allocation.findMany({
+              where: { created_by_plan_id: oldPlan.id, status: "ACTIVE" },
+              select: { id: true, trip_compartment_id: true, pallets: true },
+            });
+
+            const applied = await revalidateAndApplyPlan(tx, {
+              mode: "OVERRIDE",
+              incident,
+              plan: resolvedNewPlan,
+              oldPlanId: oldPlan.id,
+              oldAllocs,
+              newVersion: updatedInc.version,
+              newSeq: updatedInc.audit_seq,
+              actor: input.actor,
+              requestId: input.requestId,
+              now,
+            });
+            return { applied, oldPlanId: oldPlan.id, newPlan: resolvedNewPlan };
+          }, { isolationLevel: "ReadCommitted", maxWait: 10_000, timeout: 15_000 }),
+        );
+
+        if (result.applied.invalidateKey) {
+          await this.redis.invalidateAvailability(result.applied.invalidateKey.laneCode, result.applied.invalidateKey.zone);
+        }
+        void this.redis.publishRealtimeEvent({
+          type: "rescue:decision",
+          payload: { incidentId: incidentId.toString(), action: "RESCUE_OVERRIDDEN", planId: result.newPlan.id.toString() },
+        });
+        return {
+          incidentId: incidentId.toString(),
+          oldPlanId: result.oldPlanId.toString(),
+          planId: result.newPlan.id.toString(),
+          status: "APPROVED",
+          version: result.applied.version,
+          auditSeq: result.applied.auditSeq,
+        };
+      } catch (err) {
+        if (err instanceof AlreadyPickedUpSignal) {
+          await writeConflictAudit(this.db.prisma, {
+            incidentId: err.incident.id,
             actor: input.actor,
             action: "OVERRIDE_BLOCKED",
             requestId: input.requestId,
             now,
-            details: { planId: input.planId, reason: "ALREADY_PICKED_UP" },
+            details: { planId: input.planId.toString(), reason: "ALREADY_PICKED_UP" },
           });
           throw new ConflictException({
             code: "ALREADY_PICKED_UP",
-            message: `Incident ${incident.id} is already COMPLETED; override blocked`,
+            message: `Incident ${err.incident.id.toString()} is already COMPLETED; override blocked`,
           });
         }
-        if (incident.status !== "APPROVED" || incident.version !== input.expectedVersion) {
-          await client.query("ROLLBACK");
-          inTx = false;
-          await this.rejectVersionConflict(client, incident, { ...input, now });
+        if (err instanceof VersionConflictSignal) {
+          await this.rejectConflict(err.incident, { ...input, now });
         }
-
-        const oldPlanRes = await client.query<{ id: string }>(
-          `SELECT id::text AS id FROM rescue_plan WHERE incident_id = $1::bigint AND status = 'APPROVED' LIMIT 1`,
-          [incident.id],
-        );
-        if (oldPlanRes.rows.length === 0) {
-          throw new ConflictException({
-            code: "VERSION_CONFLICT",
-            message: `No approved plan found for incident ${incident.id}`,
-          });
+        if (err instanceof PlanStaleRollbackError && cachedIncident) {
+          await this.rejectStale(cachedIncident, input.planId, err.reason, { ...input, now });
         }
-        const oldPlanId = oldPlanRes.rows[0]!.id;
-        const newPlanRes = await client.query<PlanRecord>(
-          `SELECT id::text AS id, status, full_rescue, pallets_total, pallets_placed,
-                  pallets_stranded, done_by, strategy
-           FROM rescue_plan WHERE id = $1::bigint AND incident_id = $2::bigint AND id <> $3::bigint`,
-          [input.planId, incident.id, oldPlanId],
-        );
-        if (newPlanRes.rows.length === 0) {
-          throw new NotFoundException({
-            code: "PLAN_NOT_FOUND",
-            message: `Replacement plan ${input.planId} not found for incident ${incident.id}`,
-          });
-        }
-        const newPlan = newPlanRes.rows[0]!;
-        if (!newPlan.full_rescue && input.confirmPartial !== true) {
-          throw new BadRequestException({
-            code: "PARTIAL_CONFIRMATION_REQUIRED",
-            message: "Overriding with a partial rescue plan requires confirmPartial: true",
-            palletsStranded: newPlan.pallets_stranded,
-          });
-        }
-
-        const oldAllocsRes = await client.query<ReleasedAllocationRow>(
-          `SELECT id::text AS id, trip_compartment_id::text AS trip_compartment_id, pallets
-           FROM allocation WHERE created_by_plan_id = $1::bigint AND status = 'ACTIVE'`,
-          [oldPlanId],
-        );
-        const outcome = await revalidateAndApplyPlan(client, {
-          mode: "OVERRIDE",
-          incident,
-          plan: newPlan,
-          oldPlanId,
-          oldAllocs: oldAllocsRes.rows,
-          actor: input.actor,
-          requestId: input.requestId,
-          now,
-        });
-        if (outcome.kind === "stale") {
-          await client.query("ROLLBACK");
-          inTx = false;
-          await this.rejectStalePlan(client, incident, newPlan.id, outcome.reason, { ...input, now });
-        }
-
-        await client.query("COMMIT");
-        inTx = false;
-        if (outcome.invalidateKey) {
-          await this.redis.invalidateAvailability(outcome.invalidateKey.laneCode, outcome.invalidateKey.zone);
-        }
-        void this.redis.publishRealtimeEvent({
-          type: "rescue:decision",
-          payload: { incidentId: incident.id, action: "RESCUE_OVERRIDDEN", planId: newPlan.id },
-        });
-        return {
-          incidentId: incident.id,
-          oldPlanId,
-          planId: newPlan.id,
-          status: "APPROVED",
-          version: outcome.version,
-          auditSeq: outcome.auditSeq,
-        };
-      } catch (err) {
-        if (inTx) await client.query("ROLLBACK").catch(() => {});
         throw err;
       }
     });

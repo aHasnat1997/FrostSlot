@@ -8,19 +8,23 @@ This document pairs **real single-host measurements** (from `bun run qa:load`) w
 
 ## 1. Measured Single-Host Baseline (`packages/qa/reports/load-bench.json`)
 
-Measured **2026-12-19** (`separate API & worker Bun processes dist/*.mjs + Docker PostgreSQL 16 + Redis 7`):
+Measured **2026-12-21** (`separate API & worker Bun processes dist/*.mjs + Docker PostgreSQL 16 + Redis 7`) comparing **pre-Prisma (`raw pg`)** vs **post-Prisma (`PrismaClient` + `@prisma/adapter-pg`, branch `refactor/prisma`)**:
 
-| Layer | Total Reqs | Concurrency | Throughput | p50 | p95 | p99 | Outcomes | Invariants |
-|---|---:|---:|---:|---:|---:|---:|---|---|
-| **Redis Lua Token Bucket** (`GET /api/trucks`, 1 exhausted browser client) | 2,000 | 100 | **14,353.3 RPS** | 4.44 ms | 26.30 ms | 43.78 ms | `10 × 200`, `1,990 × 429`, `0 × 5xx` | N/A (edge shed) |
-| **Async BullMQ Peak Queue** (`POST /api/bookings/async` → 10 real slots) | 500 | 100 | **3,013.6 RPS** | 17.65 ms | 80.43 ms | 82.60 ms | `211 × 202`, `289 × 409`, `0 × 5xx` (drain `52.67 ms`) | **PASS** (`10` shipped, `0` oversold) |
-| **Sold-Out Cache Fast-Path** (`POST /api/bookings`, 0 free slots) | 1,000 | 100 | **4,556.3 RPS** | 20.71 ms | 29.93 ms | 38.56 ms | `1,000 × 409`, `0 × 5xx` | **PASS** |
+| Benchmark | Pre-Prisma (`raw pg`) | Post-Prisma (`PrismaClient`) | p95 Ratio | Outcomes / Invariants |
+|---|---:|---:|---:|---|
+| **Partner Rate-Limit Shedding** (`POST /api/bookings`, 2,000 reqs, 100 conc, `50/s` partner) | `3,436.8 RPS`, p50 `19.60 ms`, **p95 `108.48 ms`**, p99 `190.59 ms` | `1,260.1 RPS`, p50 `50.47 ms`, **p95 `300.30 ms`**, p99 `576.92 ms` | **`2.77×`** | `10 × 201`, `40 × 409`, `1,950 × 429`, `0 × 5xx` |
+| **Async BullMQ Peak Queue** (`POST /api/bookings/async`, 500 reqs, 100 conc) | `5,361.8 RPS`, p50 `12.16 ms`, **p95 `44.19 ms`**, p99 `60.92 ms` | `3,266.7 RPS`, p50 `33.92 ms`, **p95 `50.86 ms`**, p99 `55.45 ms` | **`1.15×`** | `0 × 5xx`, `0` oversold (`load-benchmark.ts` worker wall-clock > test `deliverBy` note below) |
+| **Sold-Out Cache Fast-Path** (`POST /api/bookings`, 1,000 reqs, 100 conc, 0 free) | `4,541.0 RPS`, p50 `21.41 ms`, **p95 `24.48 ms`**, p99 `28.46 ms` | `2,441.4 RPS`, p50 `39.43 ms`, **p95 `47.64 ms`**, p99 `50.91 ms` | **`1.95×`** | `1,000 × 409`, `0 × 5xx` |
+
+> **Benchmark note:** `load-benchmark.ts` pins the API clock to `2026-12-19T12:00:00Z` while the standalone `worker.mjs` process uses wall clock (`2026-12-21`), so queued async jobs expired against `deliverBy` in both pre- and post-Prisma `qa:load` runs (`persistedShipments: 0, oversold: false`). End-to-end async fulfillment (`4/4` persisted, `0` oversold) is proven in `TC-ASYNC-01` and `TC-ASYNC-02`.
 
 Additional concurrency metrics verified against real PostgreSQL + Redis (`bun run qa:concurrency`):
 
-- **`TC-CON-01 x10`** (500 simultaneous 1-pallet bookings competing for 10 slots): `p50Max = 266.96 ms`, `p95Max = 318.37 ms`, `max = 321.46 ms`, `observedMaxInFlight = 500`, `10 × 201`, `490 × 409`, `0 × 5xx`.
-- **`TC-CON-14`** (100 simultaneous dispatcher approvals): `p50 = 38.30 ms`, `p95 = 55.88 ms`, `max = 57.19 ms`, `1 × 200`, `99 × 409`, `0 × 5xx`.
-- **`TC-PLN-PERF-01`** (50 alert → rescue-plan runs): `p50 = 78.07 ms`, `p95 = 103.36 ms`, `max = 105.78 ms` (60 s SLA).
+| Suite | Pre-Prisma (`raw pg`, recorded 2026-12-19) | Post-Prisma (`PrismaClient`, measured 2026-12-21) | p95 Ratio |
+|---|---:|---:|---:|
+| **`TC-CON-01 x10`** (500 concurrent 1-pallet bookings → 10 slots) | p50Max `266.96 ms`, **p95Max `318.37 ms`**, max `321.46 ms` | p50Max `595.67 ms`, **p95Max `718.16 ms`**, max `724.34 ms` | **`2.26×`** (`< 1 s` gate passes) |
+| **`TC-CON-14`** (100 concurrent dispatcher approvals) | p50 `38.30 ms`, **p95 `55.88 ms`**, max `57.19 ms` | p50 `378.87 ms`, **p95 `670.39 ms`**, max `704.67 ms` | **`12.0×`** (`< 2 s` gate passes) |
+| **`TC-PLN-PERF-01`** (50 alert → rescue-plan runs) | p50 `78.07 ms`, **p95 `103.36 ms`**, max `105.78 ms` | p50 `84.07 ms`, **p95 `110.78 ms`**, max `113.14 ms` | **`1.07×`** (60 s SLA) |
 
 ---
 

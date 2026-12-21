@@ -10,7 +10,7 @@ export class HealthController {
 
   @Get()
   async getHealth() {
-    await this.db.pool.query("SELECT 1");
+    await this.db.prisma.hub.count();
     return {
       status: "ok",
       db: "ok",

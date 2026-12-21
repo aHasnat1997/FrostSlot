@@ -192,6 +192,7 @@
     "packages/qa": {
       "name": "@FrostSlot/qa",
       "dependencies": {
+        "@FrostSlot/db": "workspace:*",
         "bullmq": "^5.61.0",
         "ioredis": "^5.8.0",
         "pg": "^8.23.1",
