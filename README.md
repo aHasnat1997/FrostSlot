@@ -64,13 +64,21 @@ FrostSlot/
 
 ---
 
-## Local Development & Verification (Optional)
+## Local dev
 
-You do **not** need local Node/Bun to evaluate via Docker. For local development, copy `apps/server/.env.example` to `apps/server/.env` and `packages/db/.env.example` to `packages/db/.env` (or let `bun run dev:infra` copy them automatically). `bun install` works cleanly even before any `.env` exists because `prisma generate` falls back to a placeholder URL when `DATABASE_URL` is unset.
+You do **not** need local Node/Bun to evaluate via Docker. To run locally with hot reload (web, API server, and planner worker):
 
 ```sh
 bun install
-bun run dev              # Start web (5173) + server (5050)
+bun run dev:infra
+bun run dev
+```
+
+`bun run dev:infra` copies `.env.example` files if missing, starts PostgreSQL (`5433`) and Redis (`6380`) via `compose.test.yml`, runs Prisma migrations, and seeds the demo fleet. `bun run dev` starts `web` (`5173`), `server` (`5050`), and the planner `worker` together. `bun install` works cleanly even before any `.env` exists because `prisma generate` falls back to a placeholder URL when `DATABASE_URL` is unset.
+
+### QA & Test Suites
+
+```sh
 bun run check-types      # Type-check all 6 workspace projects
 bun run qa:traceability  # Verify SRS Must requirements map to real tests
 bun run qa:unit          # Domain + Web unit/property tests

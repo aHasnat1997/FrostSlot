@@ -38,7 +38,12 @@
       ]
     },
     "dev": {
-      "cache": false
+      "cache": false,
+      "continuous": true
+    },
+    "dev:worker": {
+      "cache": false,
+      "continuous": true
     },
     "db:push": {
       "cache": false
