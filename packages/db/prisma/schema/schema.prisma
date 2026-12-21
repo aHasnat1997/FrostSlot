@@ -251,6 +251,7 @@ model rescue_plan {
   explanation      String
   status           plan_status @default(PROPOSED)
   created_at       DateTime    @db.Timestamptz
+  advisor_model    String?
 
   incident    incident           @relation(fields: [incident_id], references: [id])
   allocations allocation[]

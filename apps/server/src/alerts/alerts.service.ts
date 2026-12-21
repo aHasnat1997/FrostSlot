@@ -220,6 +220,7 @@ export class AlertsService {
          rp.rank,
          rp.strategy,
          rp.advisor,
+         rp.advisor_model AS "advisorModel",
          rp.pallets_total AS "palletsTotal",
          rp.pallets_placed AS "palletsPlaced",
          rp.pallets_stranded AS "palletsStranded",

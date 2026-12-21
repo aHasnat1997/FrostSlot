@@ -120,6 +120,10 @@ export interface RescuePlan {
   strandedPallets: number;
   /** Human-readable rationale for this ranking. */
   explanation: string;
+  /** Advisor type (`RULES` or `LLM`). */
+  advisor?: "RULES" | "LLM";
+  /** Optional provider/model identifier (e.g. `gemini/gemini-3.8-flash`). */
+  advisorModel?: string | null;
 }
 
 /** An active or completed disruption incident on a single truck compartment. */

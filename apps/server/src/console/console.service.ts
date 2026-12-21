@@ -57,8 +57,13 @@ function formatAuditSummary(
     }
     case "INCIDENT_OPENED":
       return `Incident #${incidentId ?? "?"} opened (${String(d.kind ?? "COOLING_FAILURE")} on ${String(d.zone ?? "compartment")}).`;
-    case "PLANS_GENERATED":
-      return `Generated ${String(d.planCount ?? 0)} rescue plan(s) for incident #${incidentId ?? "?"} (${String(d.advisor ?? "RULES")}).`;
+    case "PLANS_GENERATED": {
+      const rawModel =
+        typeof d.advisorModel === "string" && d.advisorModel.length > 0
+          ? d.advisorModel.replace(/^(gemini|ollama)\//, "")
+          : String(d.advisor ?? "RULES");
+      return `Generated ${String(d.planCount ?? 0)} rescue plan(s) for incident #${incidentId ?? "?"} (${rawModel}).`;
+    }
     case "NO_CAPACITY":
       return `No rescue capacity available for incident #${incidentId ?? "?"}; affected cargo marked stranded.`;
     case "RESCUE_APPROVED":
@@ -368,6 +373,8 @@ export class ConsoleService {
       generation: number;
       rank: number;
       strategy: string;
+      advisor: "RULES" | "LLM";
+      advisor_model: string | null;
       status: "PROPOSED" | "APPROVED" | "SUPERSEDED" | "STALE";
       done_by: Date;
       spare_slots: number;
@@ -382,6 +389,8 @@ export class ConsoleService {
          rp.generation,
          rp.rank,
          rp.strategy,
+         rp.advisor,
+         rp.advisor_model,
          rp.status,
          rp.done_by,
          rp.spare_slots,
@@ -440,6 +449,8 @@ export class ConsoleService {
         incidentId: p.incident_id,
         rank: Number(p.rank),
         strategyLabel: strategyLabelOf(p.strategy),
+        advisor: p.advisor,
+        advisorModel: p.advisor_model ?? null,
         status: p.status,
         moves: movesByPlan.get(p.id) ?? [],
         transferDoneBy: new Date(p.done_by).toISOString(),

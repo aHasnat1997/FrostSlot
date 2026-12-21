@@ -9,7 +9,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ConsolePage } from "@/pages/ConsolePage";
+import { IncidentRescuePanel } from "@/components/console/IncidentRescuePanel";
 import { useConsoleStore } from "@/stores/useConsoleStore";
+import type { Incident } from "@/types/cold-chain";
 
 describe("ConsolePage operational workflows", () => {
   beforeEach(() => {
@@ -93,5 +95,103 @@ describe("ConsolePage operational workflows", () => {
     await user.click(screen.getByRole("button", { name: /No Capacity/i }));
     expect(screen.getByTestId("incident-panel")).toHaveTextContent("NO_CAPACITY");
     expect(screen.getByRole("button", { name: /Replan/i })).toBeInTheDocument();
+  });
+
+  it("renders AI advisor chip, one-line plan explanation, and human-approval notice", () => {
+    const baseIncident: Incident = {
+      id: "1",
+      truckId: "TRK-03",
+      zone: "CHILLED",
+      compartmentId: "TRK-03-CHILLED",
+      palletsAtRisk: 8,
+      spoilageDeadline: "2026-12-21T12:38:00.000Z",
+      status: "AWAITING_APPROVAL",
+      version: 1,
+      approvedPlanId: null,
+      createdAt: "2026-12-21T12:00:00.000Z",
+      plans: [
+        {
+          id: "1",
+          incidentId: "1",
+          rank: 1,
+          strategyLabel: "Fastest",
+          status: "PROPOSED",
+          moves: [{ toTruckId: "TRK-01", toCompartmentId: "TRK-01-CHILLED", pallets: 8 }],
+          transferDoneBy: "2026-12-21T12:18:00.000Z",
+          spareSlotsLeft: 2,
+          isFullRescue: true,
+          strandedPallets: 0,
+          explanation: "Moves all cargo fastest to protect spoilage window.",
+          advisor: "LLM",
+          advisorModel: "gemini/gemini-3.8-flash",
+        },
+      ],
+    };
+
+    const noop = () => {};
+    const { rerender } = render(
+      <IncidentRescuePanel
+        incident={baseIncident}
+        openCount={1}
+        selectedPlanId="1"
+        decisionOutcome={null}
+        now={new Date("2026-12-21T12:00:00.000Z")}
+        onSelectPlan={noop}
+        onApprove={noop}
+        onOverride={noop}
+        onConfirmPickup={noop}
+        onReplan={noop}
+      />,
+    );
+
+    expect(screen.getByTestId("advisor-chip")).toHaveTextContent(
+      "Ranked by: Gemini (gemini-3.8-flash)",
+    );
+    expect(screen.getByTestId("rescue-plan")).toHaveTextContent(
+      "Moves all cargo fastest to protect spoilage window.",
+    );
+    expect(screen.getByText(/only ranks and explains/i)).toBeInTheDocument();
+
+    rerender(
+      <IncidentRescuePanel
+        incident={{
+          ...baseIncident,
+          plans: [{ ...baseIncident.plans[0]!, advisor: "LLM", advisorModel: "ollama/qwen2.5:1.5b" }],
+        }}
+        openCount={1}
+        selectedPlanId="1"
+        decisionOutcome={null}
+        now={new Date("2026-12-21T12:00:00.000Z")}
+        onSelectPlan={noop}
+        onApprove={noop}
+        onOverride={noop}
+        onConfirmPickup={noop}
+        onReplan={noop}
+      />,
+    );
+    expect(screen.getByTestId("advisor-chip")).toHaveTextContent(
+      "Ranked by: Local LLM (qwen2.5:1.5b)",
+    );
+
+    rerender(
+      <IncidentRescuePanel
+        incident={{
+          ...baseIncident,
+          plans: [{ ...baseIncident.plans[0]!, advisor: "RULES", advisorModel: null }],
+        }}
+        openCount={1}
+        selectedPlanId="1"
+        decisionOutcome={null}
+        now={new Date("2026-12-21T12:00:00.000Z")}
+        onSelectPlan={noop}
+        onApprove={noop}
+        onOverride={noop}
+        onConfirmPickup={noop}
+        onReplan={noop}
+      />,
+    );
+    expect(screen.getByTestId("advisor-chip")).toHaveTextContent(
+      "Ranked by: Rules (AI unavailable)",
+    );
   });
 });

@@ -49,6 +49,20 @@ function mapDecisionTone(kind: DecisionOutcome["kind"]): StatusBannerTone {
   return "destructive";
 }
 
+/** Formats the advisor attribution chip for a rescue plan list. */
+export function formatAdvisorChip(advisor?: string, advisorModel?: string | null): string {
+  if (advisor === "LLM" && advisorModel?.startsWith("gemini/")) {
+    return `Ranked by: Gemini (${advisorModel.slice("gemini/".length)})`;
+  }
+  if (advisor === "LLM" && advisorModel?.startsWith("ollama/")) {
+    return `Ranked by: Local LLM (${advisorModel.slice("ollama/".length)})`;
+  }
+  if (advisor === "LLM" && advisorModel) {
+    return `Ranked by: LLM (${advisorModel})`;
+  }
+  return "Ranked by: Rules (AI unavailable)";
+}
+
 /**
  * Renders the 4-column, 2-row Stitch "Incidents" Bento tile.
  *
@@ -181,6 +195,18 @@ export function IncidentRescuePanel({
               {incident.palletsAtRisk === 1 ? "pallet" : "pallets"})
             </legend>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                data-testid="advisor-chip"
+                className="inline-flex items-center rounded-sm border border-line bg-background px-2 py-0.5 text-[11px] font-semibold text-ink"
+              >
+                {formatAdvisorChip(incident.plans[0]?.advisor, incident.plans[0]?.advisorModel)}
+              </span>
+              <span className="text-[11px] text-muted-ink">
+                AI only ranks and explains validated plans — human approval required.
+              </span>
+            </div>
+
             {incident.plans.map((plan) => {
               const isSelected = selectedPlanId === plan.id;
               const isApproved = plan.status === "APPROVED";
@@ -257,6 +283,12 @@ export function IncidentRescuePanel({
                       </span>
                     ) : null}
                   </div>
+
+                  {plan.explanation ? (
+                    <p className="mt-1.5 text-[12px] leading-[17px] text-muted-ink">
+                      {plan.explanation}
+                    </p>
+                  ) : null}
                 </label>
               );
             })}

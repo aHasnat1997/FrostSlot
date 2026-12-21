@@ -255,6 +255,7 @@ export const OPENAPI_SPEC = {
           rank: { type: "integer", example: 1 },
           strategy: { type: "string", enum: ["FASTEST", "BALANCED", "FEWEST_TRUCKS", "PARTIAL"], example: "FASTEST" },
           advisor: { type: "string", enum: ["RULES", "LLM"], example: "RULES" },
+          advisorModel: { type: "string", nullable: true, example: "gemini/gemini-3.8-flash" },
           palletsTotal: { type: "integer", example: 8 },
           palletsPlaced: { type: "integer", example: 8 },
           palletsStranded: { type: "integer", example: 0 },

@@ -264,9 +264,9 @@ export async function processRescuePlanningJob(
         `INSERT INTO rescue_plan (
            incident_id, generation, rank, strategy, advisor,
            pallets_total, pallets_placed, done_by, spare_slots,
-           score, explanation, status, created_at
+           score, explanation, status, created_at, advisor_model
          )
-         VALUES ($1::bigint, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'PROPOSED', $12)
+         VALUES ($1::bigint, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'PROPOSED', $12, $13)
          RETURNING id::text AS id`,
         [
           incident.id,
@@ -281,6 +281,7 @@ export async function processRescuePlanningJob(
           plan.score,
           plan.explanation,
           now,
+          plan.advisorModel ?? null,
         ],
       );
       const planId = insertPlanRes.rows[0]!.id;
@@ -316,6 +317,7 @@ export async function processRescuePlanningJob(
           generation,
           planCount: rankedPlans.length,
           advisor: rankedPlans[0]?.advisor ?? "RULES",
+          advisorModel: rankedPlans[0]?.advisorModel ?? null,
         }),
       ],
     );

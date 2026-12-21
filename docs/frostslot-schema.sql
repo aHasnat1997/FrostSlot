@@ -186,6 +186,7 @@ CREATE TABLE rescue_plan (
   explanation      text NOT NULL,
   status           plan_status NOT NULL DEFAULT 'PROPOSED',
   created_at       timestamptz NOT NULL,
+  advisor_model    text,
   UNIQUE (incident_id, generation, rank),
   CHECK (pallets_placed BETWEEN 0 AND pallets_total)
 );
