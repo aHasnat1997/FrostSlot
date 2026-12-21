@@ -240,10 +240,12 @@ export class FrostSlotWorkerRuntime {
         const res = await processBookingJob(job.data, {
           pool: this.pool,
           clock: this.clock,
+          setSoldOut: async (laneCode, zone, ttlSec) => {
+            if (this.redisQueueConn?.status === "ready") {
+              await this.redisQueueConn.set(`avail:${laneCode}:${zone}`, "0", "EX", ttlSec).catch(() => {});
+            }
+          },
         });
-        if (res.soldOut && this.redisCacheConn?.status === "ready") {
-          await this.redisCacheConn.set(`avail:${res.laneCode}:${res.zone}`, "0", "EX", 2).catch(() => {});
-        }
         await publishEvent({
           type: "booking:async_result",
           clientId: res.clientId,

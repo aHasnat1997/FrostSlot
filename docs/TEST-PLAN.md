@@ -71,6 +71,7 @@ Each suite's commits show the reviewer that tests came first.
 | TC-TRF-05 | Poisoned high availability cache | PostgreSQL locks prevent oversell |
 | TC-TB-01 | Per-browser Token Bucket (10 max, 1 cost, +1/10s) | 10 allowed, #11 returns 429 + `Retry-After`, refills +1/10s capped at 10, isolates clients, fails open |
 | TC-ASYNC-01 | `POST /api/bookings/async` burst (8 reqs on 4 slots) | 202 queued; BullMQ worker commits 4 atomically, zero oversell |
+| TC-ASYNC-02 | Async booking on sold-out lane | Worker writes `avail:{lane}:{zone} = "0"` with `AVAIL_CACHE_TTL_SEC` TTL |
 | TC-RT-01 | Socket.IO live console updates | Initial snapshot + live pushed update after booking with zero polling |
 | TC-ALT-01 | Valid alert | 202, alert and outbox rows exist |
 | TC-ALT-02 | Same `eventId` twice | One incident |

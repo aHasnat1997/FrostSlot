@@ -25,9 +25,9 @@ export const MUTATIONS: MutationSpec[] = [
     name: "Remove FOR UPDATE OF tc and drop CHECK (reserved BETWEEN 0 AND capacity)",
     edits: [
       {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "         ORDER BY tc.id\n         FOR UPDATE OF tc`,",
-        replacement: "         ORDER BY tc.id`,",
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "       ORDER BY tc.id\n       FOR UPDATE OF tc`,",
+        replacement: "       ORDER BY tc.id`,",
       },
       {
         file: "docs/frostslot-schema.sql",
@@ -44,9 +44,9 @@ export const MUTATIONS: MutationSpec[] = [
     name: "Keep CHECK constraint, remove FOR UPDATE OF tc",
     edits: [
       {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "         ORDER BY tc.id\n         FOR UPDATE OF tc`,",
-        replacement: "         ORDER BY tc.id`,",
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "       ORDER BY tc.id\n       FOR UPDATE OF tc`,",
+        replacement: "       ORDER BY tc.id`,",
       },
     ],
     cwd: "apps/server",
@@ -63,9 +63,9 @@ export const MUTATIONS: MutationSpec[] = [
         replacement: "        if (false && stored.response_status !== null && stored.response_body !== null) {\n          return { partnerId: partner.id, laneId, replay: null };\n        }",
       },
       {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "      let claimed = false;\n      for (let attempt = 0; attempt < 2; attempt++) {",
-        replacement: "      let claimed = true;\n      for (let attempt = 0; attempt < 0; attempt++) {",
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "    let claimed = false;\n    for (let attempt = 0; attempt < 2; attempt++) {",
+        replacement: "    let claimed = true;\n    for (let attempt = 0; attempt < 0; attempt++) {",
       },
     ],
     cwd: "apps/server",
@@ -124,9 +124,9 @@ export const MUTATIONS: MutationSpec[] = [
     name: "Commit partial allocations on capacity shortage instead of rolling back",
     edits: [
       {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "        const totalFree = Number(totalFreeRes.rows[0]?.free ?? \"0\");\n        await client.query(\"ROLLBACK\");",
-        replacement: "        const totalFree = Number(totalFreeRes.rows[0]?.free ?? \"0\");\n        for (const c of domainCandidates) {\n          const take = Math.min(c.capacity - c.reserved, params.pallets);\n          if (take > 0) await client.query(`UPDATE trip_compartment SET reserved = reserved + $1 WHERE id = $2::bigint`, [take, c.id]);\n        }\n        await client.query(\"COMMIT\");",
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "      const totalFree = Number(totalFreeRes.rows[0]?.free ?? \"0\");\n      await client.query(\"ROLLBACK\");",
+        replacement: "      const totalFree = Number(totalFreeRes.rows[0]?.free ?? \"0\");\n      for (const c of domainCandidates) {\n        const take = Math.min(c.capacity - c.reserved, params.pallets);\n        if (take > 0) await client.query(`UPDATE trip_compartment SET reserved = reserved + $1 WHERE id = $2::bigint`, [take, c.id]);\n      }\n      await client.query(\"COMMIT\");",
       },
     ],
     cwd: "apps/server",

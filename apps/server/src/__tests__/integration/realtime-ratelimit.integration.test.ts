@@ -207,6 +207,84 @@ describe("Realtime Socket.IO, Token Bucket & Async Booking Queue", () => {
     throw new Error("Timed out waiting for BullMQ async booking worker to drain");
   });
 
+  it("TC-ASYNC-02 [FR-TRF-02, FR-INV-02]: async booking worker sets Redis sold-out cache using AVAIL_CACHE_TTL_SEC when lane hits 0 free", async () => {
+    const prevTtl = process.env.AVAIL_CACHE_TTL_SEC;
+    process.env.AVAIL_CACHE_TTL_SEC = "15";
+    const { env } = await import("@FrostSlot/env/server");
+    const mutableEnv = env as { AVAIL_CACHE_TTL_SEC: number };
+    const origEnvTtl = mutableEnv.AVAIL_CACHE_TTL_SEC;
+    mutableEnv.AVAIL_CACHE_TTL_SEC = 15;
+
+    try {
+      const origin = await factory.createHub({ code: "DHK" });
+      const dest = await factory.createHub({ code: "CTG" });
+      const lane = await factory.createLane(origin.id, dest.id);
+      const partner = await factory.createPartner({ code: "PARTNER-ASYNC-SO", rateLimitPerSec: 100 });
+      const trk = await factory.createTruck("TRK-ASYNC-SO");
+      const trip = await factory.createTrip({ truckId: trk.id, laneId: lane.id });
+      const comp = await factory.createCompartment({
+        tripId: trip.id,
+        laneId: lane.id,
+        zone: "CHILLED",
+        capacity: 1,
+        reserved: 0,
+      });
+      await factory.createShipmentWithAllocation({
+        partnerId: partner.id,
+        externalRef: "EXT-ASYNC-SO-FILL",
+        compartment: comp,
+        pallets: 1,
+      });
+
+      const { FrostSlotWorkerRuntime } = await import("../../alerts/worker-runtime");
+      worker = new FrostSlotWorkerRuntime({
+        databaseUrl: TEST_DATABASE_URL,
+        redisUrl: TEST_REDIS_URL,
+        clock: () => clock.now(),
+        outboxPollMs: 40,
+        backoffMs: 40,
+      });
+      await worker.start();
+
+      const res = await fetch(`${baseUrl}/api/bookings/async`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Partner-Id": partner.code,
+          "Idempotency-Key": "async-so-1",
+        },
+        body: JSON.stringify({
+          originHub: "DHK",
+          destinationHub: "CTG",
+          zone: "CHILLED",
+          pallets: 1,
+          deliverBy: new Date(Date.parse(clock.iso()) + 600 * 60_000).toISOString(),
+          externalRef: "EXT-ASYNC-SO-1",
+        }),
+      });
+      expect(res.status).toBe(202);
+
+      const deadline = Date.now() + 5_000;
+      let cached: string | null = null;
+      while (Date.now() < deadline) {
+        cached = await redis.get("avail:DHK-CTG:CHILLED");
+        if (cached === "0") break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      }
+      expect(cached).toBe("0");
+      const ttl = await redis.client.ttl("avail:DHK-CTG:CHILLED");
+      expect(ttl).toBeGreaterThan(2);
+      expect(ttl).toBeLessThanOrEqual(15);
+    } finally {
+      mutableEnv.AVAIL_CACHE_TTL_SEC = origEnvTtl;
+      if (prevTtl === undefined) {
+        delete process.env.AVAIL_CACHE_TTL_SEC;
+      } else {
+        process.env.AVAIL_CACHE_TTL_SEC = prevTtl;
+      }
+    }
+  });
+
   it("TC-RT-01 [FR-UI-01]: Socket.IO client receives initial console:snapshot and live push on booking without polling", async () => {
     const origin = await factory.createHub({ code: "DHK" });
     const dest = await factory.createHub({ code: "CTG" });
