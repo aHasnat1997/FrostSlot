@@ -4,7 +4,7 @@
  * Light/Dark pill switch, Reset demo button, and New booking primary button.
  */
 
-import { Plus, RotateCcw, Snowflake } from "lucide-react";
+import { Plus, Snowflake } from "lucide-react";
 import { NavLink } from "react-router";
 
 import { ModeToggle } from "@/components/mode-toggle";
@@ -22,7 +22,6 @@ const NAV_LINKS = [
  */
 export default function Header() {
   const openBookingDrawer = useConsoleStore((s) => s.openBookingDrawer);
-  const resetDemo = useConsoleStore((s) => s.resetDemo);
   const serverUnreachable = useConsoleStore((s) => s.serverUnreachable);
   const services = useConsoleStore((s) => s.services);
   const incidents = useConsoleStore((s) => s.incidents);
@@ -133,14 +132,6 @@ export default function Header() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <ModeToggle />
-          <button
-            type="button"
-            onClick={resetDemo}
-            className="inline-flex items-center justify-center gap-1.5 rounded-sm border border-line bg-surface px-3 py-2 text-[12px] leading-[16px] font-semibold text-ink transition-colors duration-150 ease-out hover:bg-background focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none"
-          >
-            <RotateCcw className="size-3.5 text-muted-ink" aria-hidden="true" />
-            <span>Reset demo</span>
-          </button>
           <button
             type="button"
             onClick={openBookingDrawer}
