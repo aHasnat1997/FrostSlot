@@ -321,4 +321,18 @@ describe("ConsolePage operational workflows", () => {
     expect(demoRegion).toHaveTextContent("Action needed");
     expect(demoRegion).not.toHaveTextContent(/\bPass\b/);
   });
+
+  it("U6: wraps Demo tools proof text instead of truncating with ellipsis", () => {
+    render(<ConsolePage />);
+
+    const longSummary =
+      "Flash Surge: 200 requests processed, 5 bookings succeeded (201), 195 rejected (409 INSUFFICIENT_CAPACITY), 0 errors (5xx), 0 oversold.";
+    act(() => {
+      useConsoleStore.setState({ lastDemoSummary: longSummary, lastDemoStatus: "pass" });
+    });
+
+    const proof = screen.getByTestId("demo-proof-text");
+    expect(proof).toHaveTextContent(longSummary);
+    expect(proof).not.toHaveClass("truncate");
+  });
 });

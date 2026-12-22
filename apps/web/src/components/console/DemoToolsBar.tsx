@@ -201,9 +201,14 @@ export function DemoToolsBar({
 
       <div className="flex flex-col gap-0.5 text-[13px] leading-[18px] text-ink tabular-nums">
         <p className="text-muted-ink">Expected: 0 oversold, atomic split &amp; idempotent retry</p>
-        <p className={`inline-flex items-center gap-1 ${badgeTone}`}>
-          <BadgeIcon className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">{actualText}</span>
+        <p className={`inline-flex items-start gap-1.5 ${badgeTone}`}>
+          <BadgeIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span
+            data-testid="demo-proof-text"
+            className="min-w-0 whitespace-normal break-words"
+          >
+            {actualText}
+          </span>
         </p>
       </div>
     </section>
