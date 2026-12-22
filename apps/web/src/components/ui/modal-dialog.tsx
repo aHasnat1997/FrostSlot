@@ -3,11 +3,12 @@
  * such as Partial Rescue approval (FR-DSP-05).
  */
 
-import type * as React from "react";
+import { useRef, type ReactNode } from "react";
 
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useDialogAccessibility } from "@/components/ui/use-dialog-accessibility";
 
 export interface ModalDialogProps {
   /** Whether the modal is currently open. */
@@ -19,9 +20,9 @@ export interface ModalDialogProps {
   /** Callback fired when the user dismisses the dialog. */
   onClose: () => void;
   /** Main modal body. */
-  children: React.ReactNode;
+  children: ReactNode;
   /** Footer action buttons. */
-  footer?: React.ReactNode;
+  footer?: ReactNode;
 }
 
 /**
@@ -37,16 +38,27 @@ export function ModalDialog({
   children,
   footer,
 }: ModalDialogProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogAccessibility(open, panelRef, onClose);
+
   if (!open) return null;
 
   return (
     <div
+      data-testid="modal-backdrop"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="frostslot-modal-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-md border border-border bg-card text-card-foreground shadow-xl">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="w-full max-w-md border border-border bg-card text-card-foreground shadow-xl outline-none"
+      >
         <div className="flex items-start justify-between border-b border-border px-4 py-3">
           <div>
             <h2 id="frostslot-modal-title" className="text-sm font-semibold">
