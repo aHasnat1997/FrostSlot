@@ -61,7 +61,10 @@ export class LangChainAdvisor implements PlanAdvisor {
         plans: input.plans,
         spoilageDeadline: input.spoilageDeadline,
       });
-      const structuredModel = this.model.withStructuredOutput(advisorResponseSchema);
+      const structuredModel =
+        this.provider === "ollama"
+          ? this.model.withStructuredOutput(advisorResponseSchema, { method: "jsonSchema" })
+          : this.model.withStructuredOutput(advisorResponseSchema);
       const chain = ADVISOR_PROMPT_TEMPLATE.pipe(structuredModel);
       return await chain.invoke(
         { inputPayload },

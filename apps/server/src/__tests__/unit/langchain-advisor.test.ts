@@ -223,4 +223,44 @@ describe("LangChainAdvisor safety boundary (A6)", () => {
     expect(result.every((p) => p.advisor === "RULES")).toBe(true);
     expect(warnings.some((w) => w.includes("429"))).toBe(true);
   });
+
+  it("requests jsonSchema structured output for ollama and default options for gemini", async () => {
+    const calls: Array<{ provider: string; opts: unknown }> = [];
+    const makeSpyModel = (provider: string) => {
+      const base = new FakeListChatModel({ responses: ["stub"] });
+      return Object.assign(base, {
+        withStructuredOutput: (_schema: unknown, opts?: unknown) => {
+          calls.push({ provider, opts });
+          return RunnableLambda.from(async () => ({
+            rankedPlanIds: PLANS.map((p) => p.planKey),
+            explanations: PLANS.map((p) => ({
+              planKey: p.planKey,
+              explanation: "Valid ranking.",
+            })),
+          }));
+        },
+      });
+    };
+
+    const ollamaAdvisor = new LangChainAdvisor(
+      makeSpyModel("ollama"),
+      "ollama",
+      "qwen2.5:1.5b",
+      1_500,
+    );
+    await ollamaAdvisor.rank({ plans: PLANS, spoilageDeadline: DEADLINE });
+
+    const geminiAdvisor = new LangChainAdvisor(
+      makeSpyModel("gemini"),
+      "gemini",
+      "gemini-3.8-flash",
+      1_500,
+    );
+    await geminiAdvisor.rank({ plans: PLANS, spoilageDeadline: DEADLINE });
+
+    expect(calls).toEqual([
+      { provider: "ollama", opts: { method: "jsonSchema" } },
+      { provider: "gemini", opts: undefined },
+    ]);
+  });
 });
