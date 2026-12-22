@@ -4,7 +4,7 @@
  * booking rejection feedback, competing conflict, and NO_CAPACITY replanning.
  */
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -193,5 +193,92 @@ describe("ConsolePage operational workflows", () => {
     expect(screen.getByTestId("advisor-chip")).toHaveTextContent(
       "Ranked by: Rules (AI unavailable)",
     );
+  });
+
+  it("U1: auto-selects newest open incident after Break TRK-03 -> Competing Approval -> Confirm Pickup -> Break TRK-04", async () => {
+    const user = userEvent.setup();
+    render(<ConsolePage />);
+
+    // Interactive mock sequence
+    await user.click(screen.getByRole("button", { name: /Break TRK-03 Chilled/i }));
+    expect(screen.getByTestId("incident-panel")).toHaveTextContent("TRK-03 · CHILLED");
+
+    await user.click(screen.getByRole("button", { name: /Competing Approval/i }));
+    expect(screen.getByTestId("decision-result")).toHaveTextContent("409 VERSION_CONFLICT");
+
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
+    await user.click(screen.getByRole("button", { name: /Confirm Pickup/i }));
+    expect(screen.getByTestId("decision-result")).toHaveTextContent("Completed");
+
+    await user.click(screen.getByRole("button", { name: /Break TRK-04 Frozen/i }));
+    expect(screen.getByTestId("incident-panel")).toHaveTextContent("TRK-04 · FROZEN");
+
+    // Snapshot-based sequence: active incident #1 is COMPLETED and brand-new incident #2 arrives
+    const state = useConsoleStore.getState();
+    const inc1: Incident = {
+      id: "1",
+      truckId: "TRK-03",
+      zone: "CHILLED",
+      compartmentId: "TRK-03-CHILLED",
+      palletsAtRisk: 8,
+      spoilageDeadline: "2026-12-21T12:38:00.000Z",
+      status: "COMPLETED",
+      version: 3,
+      approvedPlanId: "101",
+      createdAt: "2026-12-21T12:00:00.000Z",
+      plans: [],
+    };
+    const inc2: Incident = {
+      id: "2",
+      truckId: "TRK-04",
+      zone: "FROZEN",
+      compartmentId: "TRK-04-FROZEN",
+      palletsAtRisk: 5,
+      spoilageDeadline: "2026-12-21T12:21:00.000Z",
+      status: "AWAITING_APPROVAL",
+      version: 1,
+      approvedPlanId: null,
+      createdAt: "2026-12-21T12:05:00.000Z",
+      plans: [
+        {
+          id: "201",
+          incidentId: "2",
+          rank: 1,
+          strategyLabel: "Partial Rescue",
+          status: "PROPOSED",
+          moves: [{ toTruckId: "TRK-01", toCompartmentId: "TRK-01-FROZEN", pallets: 2 }],
+          transferDoneBy: "2026-12-21T12:18:00.000Z",
+          spareSlotsLeft: 0,
+          isFullRescue: false,
+          strandedPallets: 3,
+          explanation: "Moves 2 of 5 pallets.",
+        },
+      ],
+    };
+
+    act(() => {
+      useConsoleStore.setState({
+        incidents: [inc1],
+        activeIncidentId: "1",
+        selectedPlanId: null,
+        decisionOutcome: { kind: "PICKED_UP", label: "Completed", message: "Old pickup notice" },
+      });
+
+      useConsoleStore.getState().applySnapshot({
+        serverTime: state.startupTime,
+        trucks: state.trucks,
+        shipments: state.shipments,
+        incidents: [inc2, inc1],
+        auditEvents: state.auditEvents,
+        services: state.services,
+        queues: state.queues,
+        failedJobs: state.failedJobs,
+      });
+    });
+
+    const after = useConsoleStore.getState();
+    expect(after.activeIncidentId).toBe("2");
+    expect(after.selectedPlanId).toBe("201");
+    expect(after.decisionOutcome).toBeNull();
   });
 });

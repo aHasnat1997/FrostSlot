@@ -217,14 +217,27 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       return;
     }
     const prev = get();
-    const activeExists =
-      prev.activeIncidentId && snap.incidents.some((i) => i.id === prev.activeIncidentId);
-    const nextActiveId = activeExists
-      ? prev.activeIncidentId
-      : (snap.incidents.find((i) => i.status !== "COMPLETED")?.id ?? snap.incidents[0]?.id ?? null);
+    const brandNewOpen =
+      snap.incidents.find(
+        (i) => i.status !== "COMPLETED" && !prev.incidents.some((p) => p.id === i.id),
+      ) ?? null;
+    const prevIncident = prev.activeIncidentId
+      ? (snap.incidents.find((i) => i.id === prev.activeIncidentId) ?? null)
+      : null;
+    const newestOpen = snap.incidents.find((i) => i.status !== "COMPLETED") ?? null;
+    const nextActiveId =
+      brandNewOpen?.id ??
+      (prevIncident && prevIncident.status !== "COMPLETED" ? prevIncident.id : null) ??
+      newestOpen?.id ??
+      prevIncident?.id ??
+      snap.incidents[0]?.id ??
+      null;
     const nextActiveInc = snap.incidents.find((i) => i.id === nextActiveId) ?? null;
+    const activeChanged = nextActiveId !== prev.activeIncidentId;
     const planStillValid =
-      prev.selectedPlanId && nextActiveInc?.plans.some((p) => p.id === prev.selectedPlanId);
+      !activeChanged &&
+      prev.selectedPlanId &&
+      nextActiveInc?.plans.some((p) => p.id === prev.selectedPlanId);
     const nextPlanId =
       nextActiveInc?.approvedPlanId && nextActiveInc.status !== "AWAITING_APPROVAL"
         ? nextActiveInc.approvedPlanId
@@ -239,6 +252,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       incidents: snap.incidents,
       activeIncidentId: nextActiveId,
       selectedPlanId: nextPlanId,
+      decisionOutcome: activeChanged ? null : prev.decisionOutcome,
       auditEvents: snap.auditEvents,
       services: snap.services,
       queues: snap.queues,
