@@ -103,14 +103,11 @@ export function TruckCard({ truck }: TruckCardProps) {
                 zone={comp.zone}
                 status={comp.status}
               />
-              <span
-                className={cn(
-                  "text-[12px] leading-[16px] font-semibold",
-                  isFailed ? "text-danger" : "text-success",
-                )}
-              >
-                {comp.status}
-              </span>
+              {isFailed ? (
+                <span className="text-[12px] leading-[16px] font-semibold text-danger">
+                  {comp.status}
+                </span>
+              ) : null}
               <span
                 className={cn(
                   "min-w-10 text-right text-[14px] leading-[20px] font-semibold tabular-nums",

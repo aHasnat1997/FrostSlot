@@ -373,4 +373,11 @@ describe("ConsolePage operational workflows", () => {
     expect(card).toHaveTextContent("8 / 8");
     expect(card).toHaveTextContent("53 / 86");
   });
+
+  it("U10: renders HEALTHY badge once per truck card instead of repeating on healthy compartments", () => {
+    render(<ConsolePage />);
+
+    // 6 healthy trucks -> exactly 6 card-level HEALTHY badges (not 18).
+    expect(screen.getAllByText(/^HEALTHY$/)).toHaveLength(6);
+  });
 });
