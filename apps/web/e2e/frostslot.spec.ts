@@ -479,7 +479,7 @@ test.describe("FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03)", ()
     );
     expect(overflow).toBe(false);
 
-    const headerBox = await page.locator("header").boundingBox();
+    const headerBox = await page.getByRole("banner").boundingBox();
     expect(headerBox).not.toBeNull();
     expect(headerBox!.height).toBeLessThanOrEqual(120);
   });

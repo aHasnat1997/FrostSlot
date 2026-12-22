@@ -300,17 +300,17 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       return;
     }
     const prev = get();
+    const prevIncident = prev.activeIncidentId
+      ? (snap.incidents.find((i) => i.id === prev.activeIncidentId) ?? null)
+      : null;
     const brandNewOpen =
       snap.incidents.find(
         (i) => i.status !== "COMPLETED" && !prev.incidents.some((p) => p.id === i.id),
       ) ?? null;
-    const prevIncident = prev.activeIncidentId
-      ? (snap.incidents.find((i) => i.id === prev.activeIncidentId) ?? null)
-      : null;
     const newestOpen = snap.incidents.find((i) => i.status !== "COMPLETED") ?? null;
     const nextActiveId =
-      brandNewOpen?.id ??
       (prevIncident && prevIncident.status !== "COMPLETED" ? prevIncident.id : null) ??
+      brandNewOpen?.id ??
       newestOpen?.id ??
       prevIncident?.id ??
       snap.incidents[0]?.id ??

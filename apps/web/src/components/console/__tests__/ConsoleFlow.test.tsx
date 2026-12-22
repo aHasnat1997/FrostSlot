@@ -280,6 +280,22 @@ describe("ConsolePage operational workflows", () => {
     expect(after.activeIncidentId).toBe("2");
     expect(after.selectedPlanId).toBe("201");
     expect(after.decisionOutcome).toBeNull();
+
+    // Background rival incident opening while reviewing an AWAITING_APPROVAL incident must not steal focus (E2E-09)
+    const inc3: Incident = { ...inc2, id: "3", truckId: "TRK-RIVAL", zone: "CHILLED" };
+    act(() => {
+      useConsoleStore.getState().applySnapshot({
+        serverTime: state.startupTime,
+        trucks: state.trucks,
+        shipments: state.shipments,
+        incidents: [inc3, inc2, inc1],
+        auditEvents: state.auditEvents,
+        services: state.services,
+        queues: state.queues,
+        failedJobs: state.failedJobs,
+      });
+    });
+    expect(useConsoleStore.getState().activeIncidentId).toBe("2");
   });
 
   it("U2: renders an explicit destructive banner when a demo action fails", () => {
