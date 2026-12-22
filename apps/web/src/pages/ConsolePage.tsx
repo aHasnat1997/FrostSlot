@@ -32,6 +32,7 @@ export function ConsolePage() {
     activeIncidentId,
     selectedPlanId,
     auditEvents,
+    invariants,
     bookingDrawerOpen,
     bookingOutcome,
     demoError,
@@ -160,7 +161,7 @@ export function ConsolePage() {
         {/* Bento Tiles 1–3: Top KPI Group (8 cols) */}
         <FleetKpiRow
           metrics={metrics}
-          activeIncident={activeIncident}
+          invariants={invariants}
           now={referenceNow}
           isLoading={isLoading}
         />

@@ -583,6 +583,33 @@ export const OPENAPI_SPEC = {
         },
       },
     },
+    "/api/console/invariants": {
+      get: {
+        tags: ["Health & Console"],
+        summary: "Compute live database integrity invariant summary",
+        description: "Checks oversold/mismatched compartments, duplicate `(partner_id, external_ref)` bookings, and contiguous `audit_seq` sequences per incident directly in PostgreSQL.",
+        operationId: "getConsoleInvariants",
+        responses: {
+          "200": {
+            description: "Live invariant check counts.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    ok: { type: "boolean", example: true },
+                    oversold: { type: "integer", example: 0 },
+                    duplicateBookings: { type: "integer", example: 0 },
+                    auditGaps: { type: "integer", example: 0 },
+                    checkedAt: { type: "string", format: "date-time" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
     "/api/console/audit/replays": {
       post: {
         tags: ["Health & Console"],

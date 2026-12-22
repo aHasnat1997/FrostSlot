@@ -140,6 +140,73 @@ export class ConsoleService {
     };
   }
 
+  async getInvariants() {
+    const [compartments, activeAllocs, dupGroups, auditSeqRows] = await Promise.all([
+      this.db.prisma.trip_compartment.findMany({
+        select: { id: true, capacity: true, reserved: true },
+      }),
+      this.db.prisma.allocation.groupBy({
+        by: ["trip_compartment_id"],
+        where: { status: "ACTIVE" },
+        _sum: { pallets: true },
+      }),
+      this.db.prisma.shipment.groupBy({
+        by: ["partner_id", "external_ref"],
+        _count: { id: true },
+        having: { id: { _count: { gt: 1 } } },
+      }),
+      this.db.prisma.audit_event.findMany({
+        where: { incident_id: { not: null }, seq: { not: null } },
+        select: { incident_id: true, seq: true },
+      }),
+    ]);
+
+    const allocSumByComp = new Map<string, number>();
+    for (const row of activeAllocs) {
+      allocSumByComp.set(row.trip_compartment_id.toString(), row._sum.pallets ?? 0);
+    }
+
+    let oversold = 0;
+    for (const c of compartments) {
+      const allocSum = allocSumByComp.get(c.id.toString()) ?? 0;
+      if (c.reserved > c.capacity || c.reserved < 0 || c.reserved !== allocSum) {
+        oversold += 1;
+      }
+    }
+
+    const seqsByIncident = new Map<string, number[]>();
+    for (const row of auditSeqRows) {
+      if (row.incident_id === null || row.seq === null) continue;
+      const key = row.incident_id.toString();
+      const list = seqsByIncident.get(key) ?? [];
+      list.push(row.seq);
+      seqsByIncident.set(key, list);
+    }
+
+    let auditGaps = 0;
+    for (const seqs of seqsByIncident.values()) {
+      const unique = new Set(seqs);
+      let min = Infinity;
+      let max = -Infinity;
+      for (const s of seqs) {
+        if (s < min) min = s;
+        if (s > max) max = s;
+      }
+      if (unique.size !== seqs.length || min !== 1 || max !== seqs.length) {
+        auditGaps += 1;
+      }
+    }
+
+    const duplicateBookings = dupGroups.length;
+    return {
+      ok: oversold === 0 && duplicateBookings === 0 && auditGaps === 0,
+      oversold,
+      duplicateBookings,
+      auditGaps,
+      checkedAt: this.clock.now().toISOString(),
+    };
+  }
+
   async getSnapshot() {
     const dbStart = Date.now();
     const trucks = await this.listTrucks();
@@ -289,7 +356,10 @@ export class ConsoleService {
       createdAt: row.occurred_at.toISOString(),
     }));
 
-    const redisInfo = await this.probeRedisAndQueues(pendingOutbox);
+    const [redisInfo, invariants] = await Promise.all([
+      this.probeRedisAndQueues(pendingOutbox),
+      this.getInvariants(),
+    ]);
 
     return {
       serverTime: this.clock.now().toISOString(),
@@ -297,6 +367,7 @@ export class ConsoleService {
       shipments,
       incidents,
       auditEvents,
+      invariants,
       services: [
         { id: "api", name: "API Server", status: "HEALTHY" as const, latencyMs: 1, detail: "NestJS REST & tRPC online" },
         { id: "postgres", name: "PostgreSQL", status: "HEALTHY" as const, latencyMs: dbLatencyMs, detail: "Source of truth active" },

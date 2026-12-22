@@ -7,6 +7,7 @@ import type {
   AuditEvent,
   BookingOutcome,
   BookingRequest,
+  ConsoleInvariants,
   DecisionOutcome,
   FailedJob,
   Incident,
@@ -47,6 +48,15 @@ export interface ConsoleSnapshotPayload {
   services: ServiceHealth[];
   queues: QueueMetrics[];
   failedJobs: FailedJob[];
+  invariants?: ConsoleInvariants;
+}
+
+export async function fetchConsoleInvariants(): Promise<ConsoleInvariants> {
+  const res = await fetch("/api/console/invariants");
+  if (!res.ok) {
+    throw new Error(`Invariants request failed with ${res.status}`);
+  }
+  return (await res.json()) as ConsoleInvariants;
 }
 
 export async function fetchConsoleSnapshot(): Promise<ConsoleSnapshotPayload> {

@@ -403,6 +403,16 @@ describe("ConsolePage operational workflows", () => {
     await user.click(screen.getByRole("button", { name: /Break TRK-03 Chilled/i }));
     const pattern = /^Spoils at \d{2}:\d{2} · \d+ min left$/;
     expect(screen.getByTestId("spoilage-countdown").textContent).toMatch(pattern);
-    expect(screen.getByTestId("kpi-incidents").textContent).toMatch(/Spoils at \d{2}:\d{2} · \d+ min left/);
+  });
+
+  it("U13: replaces Active incident KPI tile with compact Integrity tile", () => {
+    render(<ConsolePage />);
+
+    const integrityTile = screen.getByTestId("kpi-integrity");
+    expect(integrityTile).toHaveTextContent("Integrity");
+    expect(integrityTile).toHaveTextContent(
+      "Oversold 0 · Duplicate bookings 0 · Audit gaps 0",
+    );
+    expect(integrityTile).not.toHaveClass("justify-between");
   });
 });

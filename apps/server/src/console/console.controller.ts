@@ -16,6 +16,11 @@ export class ConsoleController {
     return this.consoleService.getSnapshot();
   }
 
+  @Get("console/invariants")
+  async getInvariants() {
+    return this.consoleService.getInvariants();
+  }
+
   @Post("console/audit/replays")
   @HttpCode(201)
   async recordReplayBatchAudit(

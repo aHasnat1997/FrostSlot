@@ -8,6 +8,7 @@ import { create } from "zustand";
 
 import {
   type ConsoleSnapshotPayload,
+  fetchConsoleInvariants,
   fetchConsoleSnapshot,
   postAlertApi,
   postApprovePlanApi,
@@ -26,6 +27,7 @@ import type {
   AuditEvent,
   BookingOutcome,
   BookingRequest,
+  ConsoleInvariants,
   DecisionOutcome,
   FailedJob,
   FlashSurgeResult,
@@ -54,6 +56,7 @@ export interface ConsoleStoreState {
   services: ServiceHealth[];
   queues: QueueMetrics[];
   failedJobs: FailedJob[];
+  invariants: ConsoleInvariants;
   idempotencyStore: Record<string, StoredIdempotencyRecord>;
   bookingDrawerOpen: boolean;
   bookingOutcome: BookingOutcome | null;
@@ -127,6 +130,13 @@ function createBaseState(startupDate = new Date()) {
     services: seed.services,
     queues: seed.queues,
     failedJobs: seed.failedJobs,
+    invariants: {
+      ok: true,
+      oversold: 0,
+      duplicateBookings: 0,
+      auditGaps: 0,
+      checkedAt: seed.startupTime,
+    },
     idempotencyStore: {} as Record<string, StoredIdempotencyRecord>,
     bookingDrawerOpen: false,
     bookingOutcome: null as BookingOutcome | null,
@@ -330,6 +340,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       services: snap.services,
       queues: snap.queues,
       failedJobs: snap.failedJobs,
+      invariants: snap.invariants ?? prev.invariants,
       serverUnreachable: false,
     });
   },
@@ -363,8 +374,11 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       return;
     }
     try {
-      const snap = await fetchConsoleSnapshot();
-      get().applySnapshot(snap);
+      const [snap, inv] = await Promise.all([
+        fetchConsoleSnapshot(),
+        fetchConsoleInvariants().catch(() => null),
+      ]);
+      get().applySnapshot(inv ? { ...snap, invariants: inv } : snap);
     } catch {
       set({ serverUnreachable: true });
     }

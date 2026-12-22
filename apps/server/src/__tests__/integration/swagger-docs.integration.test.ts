@@ -7,6 +7,7 @@ const EXPECTED_PATHS = [
   "/api/health",
   "/api/trucks",
   "/api/console/snapshot",
+  "/api/console/invariants",
   "/api/console/audit/replays",
   "/api/system/jobs/{id}/retry",
   "/api/bookings",

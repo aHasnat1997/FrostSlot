@@ -288,6 +288,15 @@ export interface FlashSurgeResult {
   fleetCapacity: number;
 }
 
+/** Live PostgreSQL integrity check counts returned by `/api/console/invariants` (U13). */
+export interface ConsoleInvariants {
+  ok: boolean;
+  oversold: number;
+  duplicateBookings: number;
+  auditGaps: number;
+  checkedAt: string;
+}
+
 /** Health status for one backend infrastructure service (FR-UI-04). */
 export interface ServiceHealth {
   /** Service identifier (`api`, `worker`, `postgres`, `redis`). */
