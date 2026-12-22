@@ -8,8 +8,10 @@ import {
   computeBookingPreview,
   computeFleetMetrics,
   formatAllocationSummary,
+  formatDateTimeShort,
   formatSpoilageCountdown,
   generateRescuePlans,
+  toDateTimeLocalValue,
 } from "@/lib/fleet-metrics";
 import { addMinutesIso, createInitialMockState } from "@/mocks/seed-data";
 
@@ -121,5 +123,11 @@ describe("fleet-metrics utilities", () => {
         { truckId: "TRK-04", pallets: 2 },
       ]),
     ).toBe("split TRK-01 ×6, TRK-04 ×2");
+  });
+
+  it("U15: formats short locale-independent date+time and datetime-local values", () => {
+    const sample = new Date(2026, 11, 22, 23, 0);
+    expect(formatDateTimeShort(sample.toISOString())).toBe("Dec 22, 23:00");
+    expect(toDateTimeLocalValue(sample)).toBe("2026-12-22T23:00");
   });
 });

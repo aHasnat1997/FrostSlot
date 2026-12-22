@@ -415,4 +415,13 @@ describe("ConsolePage operational workflows", () => {
     );
     expect(integrityTile).not.toHaveClass("justify-between");
   });
+
+  it("U15: labels booking drawer deadline as 'Deliver by' with datetime-local input", () => {
+    useConsoleStore.getState().openBookingDrawer();
+    render(<ConsolePage />);
+
+    const input = screen.getByLabelText("Deliver by");
+    expect(input).toHaveAttribute("type", "datetime-local");
+    expect(screen.queryByLabelText(/Spoilage deadline/i)).not.toBeInTheDocument();
+  });
 });

@@ -14,7 +14,11 @@ import * as z from "zod";
 
 import { SideDrawer } from "@/components/ui/side-drawer";
 import { StatusBanner, type StatusBannerTone } from "@/components/ui/status-banner";
-import { computeBookingPreview, formatClockTime } from "@/lib/fleet-metrics";
+import {
+  computeBookingPreview,
+  formatDateTimeShort,
+  toDateTimeLocalValue,
+} from "@/lib/fleet-metrics";
 import { cn } from "@/lib/utils";
 import {
   buildTodayClockIso,
@@ -23,6 +27,14 @@ import {
   REGIONAL_HUBS,
 } from "@/mocks/seed-data";
 import type { BookingOutcome, BookingRequest, Truck } from "@/types/cold-chain";
+
+function computeDefaultDeliverByLocal(referenceDate: Date): string {
+  const todayDefault = new Date(buildTodayClockIso(referenceDate, DEFAULT_DEMO_DEADLINE_TIME));
+  if (todayDefault.getTime() < referenceDate.getTime() + 11 * 3_600_000) {
+    return toDateTimeLocalValue(new Date(referenceDate.getTime() + 12 * 3_600_000));
+  }
+  return toDateTimeLocalValue(todayDefault);
+}
 
 const bookingFormSchema = z.object({
   partnerId: z.string().min(1, "Partner ID is required"),
@@ -34,7 +46,10 @@ const bookingFormSchema = z.object({
     .number()
     .int("Pallets must be a whole number")
     .min(1, "Must book at least 1 pallet"),
-  deadlineTime: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM format"),
+  deliverByLocal: z
+    .string()
+    .min(1, "Deliver by date and time is required")
+    .refine((val) => !Number.isNaN(new Date(val).getTime()), "Invalid date and time"),
 });
 
 type BookingFormValues = z.infer<typeof bookingFormSchema>;
@@ -89,46 +104,29 @@ export function BookingDrawer({
       destinationHub: "Chattogram",
       zone: "CHILLED",
       pallets: 4,
-      deadlineTime: DEFAULT_DEMO_DEADLINE_TIME,
+      deliverByLocal: computeDefaultDeliverByLocal(referenceDate),
     },
   });
 
   const watched = watch();
   const sameHub = watched.originHub === watched.destinationHub;
 
-  const { preview, extendedDeadlineIso } = useMemo(() => {
-    let spoilageDeadline = buildTodayClockIso(
-      referenceDate,
-      watched.deadlineTime || DEFAULT_DEMO_DEADLINE_TIME,
-    );
-    let extendedIso: string | null = null;
-    if (
-      watched.deadlineTime === DEFAULT_DEMO_DEADLINE_TIME &&
-      new Date(spoilageDeadline).getTime() < referenceDate.getTime() + 11 * 3_600_000
-    ) {
-      spoilageDeadline = new Date(referenceDate.getTime() + 12 * 3_600_000).toISOString();
-      extendedIso = spoilageDeadline;
-    }
-    return {
-      preview: computeBookingPreview(trucks, {
-        originHub: watched.originHub,
-        destinationHub: watched.destinationHub,
-        zone: watched.zone,
-        pallets: Number(watched.pallets) || 0,
-        spoilageDeadline,
-      }),
-      extendedDeadlineIso: extendedIso,
-    };
+  const preview = useMemo(() => {
+    const parsed = new Date(watched.deliverByLocal);
+    const spoilageDeadline = Number.isNaN(parsed.getTime())
+      ? new Date(referenceDate.getTime() + 12 * 3_600_000).toISOString()
+      : parsed.toISOString();
+    return computeBookingPreview(trucks, {
+      originHub: watched.originHub,
+      destinationHub: watched.destinationHub,
+      zone: watched.zone,
+      pallets: Number(watched.pallets) || 0,
+      spoilageDeadline,
+    });
   }, [trucks, watched, referenceDate]);
 
   const onValidSubmit = (values: BookingFormValues) => {
-    let spoilageDeadline = buildTodayClockIso(referenceDate, values.deadlineTime);
-    if (
-      values.deadlineTime === DEFAULT_DEMO_DEADLINE_TIME &&
-      new Date(spoilageDeadline).getTime() < referenceDate.getTime() + 11 * 3_600_000
-    ) {
-      spoilageDeadline = new Date(referenceDate.getTime() + 12 * 3_600_000).toISOString();
-    }
+    const spoilageDeadline = new Date(values.deliverByLocal).toISOString();
     onSubmitBooking({
       partnerId: values.partnerId,
       idempotencyKey: values.idempotencyKey,
@@ -266,19 +264,16 @@ export function BookingDrawer({
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="booking-deadline" className="text-[12px] font-semibold text-ink">
-              Spoilage deadline
+              Deliver by
             </label>
             <input
               id="booking-deadline"
-              type="time"
-              {...register("deadlineTime")}
-              className="rounded-sm border border-line bg-surface px-3 py-2 text-[14px] font-semibold text-ink tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+              type="datetime-local"
+              {...register("deliverByLocal")}
+              className="rounded-sm border border-line bg-surface px-3 py-2 text-[13px] font-semibold text-ink tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
             />
-            {extendedDeadlineIso ? (
-              <p className="text-[11px] text-muted-ink">
-                Auto-extended to next-day {formatClockTime(extendedDeadlineIso)} so evening demo
-                trucks remain bookable.
-              </p>
+            {errors.deliverByLocal ? (
+              <p className="text-[12px] text-danger">{errors.deliverByLocal.message}</p>
             ) : null}
           </div>
         </div>
@@ -354,7 +349,7 @@ export function BookingDrawer({
                     {item.truckId}: {item.allocatedPallets}
                   </span>
                   <span className="text-muted-ink">
-                    {item.truckId} · arrives about {formatClockTime(item.estimatedArrivalAt)}
+                    {item.truckId} · arrives {formatDateTimeShort(item.estimatedArrivalAt)}
                   </span>
                 </div>
               ))}

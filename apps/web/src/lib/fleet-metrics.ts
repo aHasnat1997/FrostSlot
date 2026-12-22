@@ -149,6 +149,45 @@ export function formatAllocationSummary(
   return `split ${allocations.map((a) => `${a.truckId} ×${a.pallets}`).join(", ")}`;
 }
 
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/**
+ * Formats an ISO timestamp into a locale-independent `"Dec 22, 23:00"` string (U15).
+ */
+export function formatDateTimeShort(iso: string): string {
+  const date = new Date(iso);
+  const mon = SHORT_MONTHS[date.getMonth()] ?? "Jan";
+  const day = date.getDate();
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${mon} ${day}, ${hh}:${mm}`;
+}
+
+/**
+ * Formats a `Date` into an HTML `<input type="datetime-local">` value (`YYYY-MM-DDTHH:mm`).
+ */
+export function toDateTimeLocalValue(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mo = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mo}-${dd}T${hh}:${mm}`;
+}
+
 /**
  * Formats an ISO timestamp into a short `HH:mm` clock string.
  *

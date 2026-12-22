@@ -63,4 +63,13 @@ describe("Secondary pages (Shipments & System Health)", () => {
     expect(workerTile).not.toHaveTextContent("Running");
     expect(workerTile).toHaveTextContent("Worker heartbeat missing");
   });
+
+  it("U15: displays 'Deliver by' with date and time on Shipments page", () => {
+    render(<ShipmentsPage />);
+
+    expect(screen.getAllByText("Deliver by").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/Spoilage deadline/i)).not.toBeInTheDocument();
+    const row = screen.getByTestId("shipment-row-SHP-1001");
+    expect(row.textContent).toMatch(/[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}/);
+  });
 });
