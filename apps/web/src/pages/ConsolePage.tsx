@@ -39,6 +39,7 @@ export function ConsolePage() {
     partialConfirmOpen,
     serverUnreachable,
     lastDemoSummary,
+    lastDemoStatus,
     isLoading,
     closeBookingDrawer,
     submitBooking,
@@ -138,7 +139,10 @@ export function ConsolePage() {
                     ? "warning"
                     : "destructive"
             }
-            title={`${bookingOutcome.httpStatus} · ${bookingOutcome.kind.replaceAll("_", " ")}`}
+            title={
+              bookingOutcome.title ??
+              `${bookingOutcome.httpStatus} · ${bookingOutcome.kind.replaceAll("_", " ")}`
+            }
             message={bookingOutcome.message}
             testId="console-booking-status"
           />
@@ -167,6 +171,10 @@ export function ConsolePage() {
           onReset={resetDemo}
           metrics={metrics}
           lastSummary={lastDemoSummary}
+          lastDemoStatus={demoError ? "error" : lastDemoStatus}
+          hasCompetingTarget={
+            activeIncident?.status === "AWAITING_APPROVAL" && activeIncident.plans.length >= 2
+          }
         />
 
         {/* Bento Tile 5: Fleet 2×3 Sub-Grid (8 cols) */}

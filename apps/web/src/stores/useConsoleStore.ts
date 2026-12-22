@@ -61,6 +61,7 @@ export interface ConsoleStoreState {
   simulatedOutage: boolean;
   realtimeConnected: boolean;
   lastDemoSummary: string | null;
+  lastDemoStatus: "idle" | "pass" | "warning" | "error";
   demoError: { title: string; message: string } | null;
   resetNotice: string | null;
   isLoading: boolean;
@@ -128,6 +129,7 @@ function createBaseState(startupDate = new Date()) {
     simulatedOutage: false,
     realtimeConnected: false,
     lastDemoSummary: null,
+    lastDemoStatus: "idle" as "idle" | "pass" | "warning" | "error",
     demoError: null as { title: string; message: string } | null,
     resetNotice: null,
     isLoading: false,
@@ -861,10 +863,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           set({
             demoError: null,
             lastDemoSummary: msg,
+            lastDemoStatus: "pass",
             resetNotice: null,
             bookingOutcome: {
               kind: succeeded > 0 ? "BOOKED" : "REJECTED",
               httpStatus: succeeded > 0 ? 201 : 409,
+              title: "Flash surge complete",
               message: msg,
             },
           });
@@ -907,9 +911,11 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
     );
     set({
       auditEvents: [audit, ...get().auditEvents],
+      lastDemoStatus: "pass",
       bookingOutcome: {
         kind: succeeded > 0 ? "BOOKED" : "REJECTED",
         httpStatus: succeeded > 0 ? 201 : 409,
+        title: "Flash surge complete",
         message: `Flash Surge: ${succeeded} bookings succeeded (201), ${rejected} rejected (409 INSUFFICIENT_CAPACITY).`,
       },
     });
@@ -996,11 +1002,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
             set({
               demoError: null,
               decisionOutcome: {
-                kind: "CONFLICT",
+                kind: "PRECONDITION",
                 label: "Action needed",
                 message: msg,
               },
               lastDemoSummary: msg,
+              lastDemoStatus: "warning",
             });
             return;
           }
@@ -1026,6 +1033,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
             resetNotice: null,
             lastDemoSummary:
               "Competing Approval: exactly 1 dispatcher won, 1 received clean 409 conflict.",
+            lastDemoStatus: "pass",
           });
           await get().refreshSnapshot();
         } catch (err) {
@@ -1227,6 +1235,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
             simulatedOutage: false,
             serverUnreachable: false,
             lastDemoSummary: null,
+            lastDemoStatus: "idle",
           });
           await get().refreshSnapshot();
         } catch (err) {

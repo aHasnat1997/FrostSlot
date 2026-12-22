@@ -45,7 +45,7 @@ export interface IncidentRescuePanelProps {
 function mapDecisionTone(kind: DecisionOutcome["kind"]): StatusBannerTone {
   if (kind === "APPROVED" || kind === "PICKED_UP" || kind === "OVERRIDDEN") return "success";
   if (kind === "REPLANNED") return "info";
-  if (kind === "STALE_PLAN") return "warning";
+  if (kind === "STALE_PLAN" || kind === "PRECONDITION") return "warning";
   return "destructive";
 }
 

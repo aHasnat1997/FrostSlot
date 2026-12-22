@@ -215,6 +215,8 @@ export interface BookingOutcome {
     | "RATE_LIMITED";
   /** HTTP-equivalent status code for operator clarity. */
   httpStatus: number;
+  /** Optional custom banner title overriding `HTTP · KIND`. */
+  title?: string;
   /** Exact user-facing status message rendered inside `role="status"`. */
   message: string;
   /** Optional Retry-After seconds for 429 rate-limited responses. */
@@ -233,7 +235,8 @@ export interface DecisionOutcome {
     | "OVERRIDDEN"
     | "PICKED_UP"
     | "ALREADY_PICKED_UP"
-    | "REPLANNED";
+    | "REPLANNED"
+    | "PRECONDITION";
   /** Short badge text (e.g., `Approved`, `Conflict`). */
   label: string;
   /** Detailed operator message rendered inside `role="status"`. */

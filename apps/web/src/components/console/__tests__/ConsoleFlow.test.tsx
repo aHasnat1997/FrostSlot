@@ -300,4 +300,25 @@ describe("ConsolePage operational workflows", () => {
     expect(banner).toHaveTextContent("Rescue planning timed out");
     expect(banner).toHaveTextContent("Planner Worker");
   });
+
+  it("U4: uses 'Flash surge complete' banner title and non-Pass badge for warning preconditions", async () => {
+    const user = userEvent.setup();
+    render(<ConsolePage />);
+
+    await user.click(screen.getByRole("button", { name: /Flash surge/i }));
+    const surgeBanner = screen.getByTestId("console-booking-status");
+    expect(surgeBanner).toHaveTextContent("Flash surge complete");
+    expect(surgeBanner).not.toHaveTextContent("201 · BOOKED");
+
+    act(() => {
+      useConsoleStore.setState({
+        lastDemoStatus: "warning",
+        lastDemoSummary: "Break TRK-03 Chilled first to create an incident with 2 rescue plans.",
+      });
+    });
+
+    const demoRegion = screen.getByRole("region", { name: "Demo tools" });
+    expect(demoRegion).toHaveTextContent("Action needed");
+    expect(demoRegion).not.toHaveTextContent(/\bPass\b/);
+  });
 });
