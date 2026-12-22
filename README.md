@@ -62,6 +62,26 @@ Measured clean startup time (`./scripts/verify-clean-start.sh`): **109s** from `
 
 ---
 
+## Engineering Decisions & Trade-Offs
+
+- **Why PostgreSQL row locks / OCC over Redis locks:** Capacity, allocations, shipment state, and idempotency keys must commit or roll back atomically. A Redis lock can expire during a GC pause or fail over after a write, creating split-brain overselling. Using PostgreSQL `CHECK (reserved BETWEEN 0 AND capacity)` plus optimistic CAS (`updateMany` with `version` and `reserved <= capacity - n`) in ascending `BigInt(id)` order means Redis can be wiped or stopped at any time without breaking a single guarantee.
+- **Why the transactional outbox:** Publishing directly to BullMQ inside a request handler risks two failure modes: committing the alert without publishing (lost rescue) or publishing without committing (phantom incident). Writing `alert` and `outbox` in one PostgreSQL transaction and letting `OutboxRelay` claim batches with `PUBLISHING` CAS guarantees at-least-once delivery even if Redis or the worker crashes between commit and publish.
+- **Why the LLM can only reorder plans:** A language model cannot guarantee capacity bounds, zone compatibility, ETA deadlines, or atomic conservation of pallets. The deterministic planner generates only valid plans, the LangChain advisor (Gemini or local Ollama) returns only `{ rankedPlanIds, explanations? }`, a strict Zod schema rejects extra fields and demands a 1-to-1 permutation, a human dispatcher approves, and PostgreSQL revalidates under locks before moving a single pallet.
+- **What was added beyond a 5–6 hour MVP, and what I would cut:**
+  - *Added beyond MVP:* 3 API replicas behind Nginx + PgBouncer, `POST /api/bookings/async` + BullMQ `booking-processing`, Socket.IO `@socket.io/redis-adapter`, Swagger `/api-docs`, Ollama/Gemini LangChain integration, and an `M1..M13` mutation harness.
+  - *What I would cut for a tight 5–6 hour MVP:* multi-replica Compose/PgBouncer, the async booking queue, the System Health page, Swagger UI, and live LLM containerization — keeping one NestJS API, one worker, PostgreSQL, Redis, the pure domain planner with `RULES` fallback, and the core booking/rescue/conflict tests.
+- **Known limitations:**
+  - **Single-host benchmarks only:** Measured in `packages/qa/reports/load-bench.json` (2026-12-21, single host with separate API/worker Bun processes + Docker Postgres 16 + Redis 7):
+    - Per-partner rate limiting (`2,000` reqs, concurrency `100`): `1,260.1 rps`, `p50 50.47 ms`, `p95 300.3 ms`, `p99 576.92 ms` (`10×201`, `40×409`, `1,950×429`).
+    - Async booking queue enqueue (`500` reqs, concurrency `100`): `3,266.7 rps`, `p95 50.86 ms` (`294×202`, `206×409`), worker drain `1,166.97 ms`. Note: that benchmark run recorded `persistedShipments: 0` because the benchmark script pinned the API clock to `2026-12-19` while the standalone worker process used wall clock (`2026-12-21`). See [docs/SCALING-1M.md](docs/SCALING-1M.md) for the horizontal blueprint.
+    - Sold-out cache shedding (`1,000` reqs, concurrency `100`): `2,441.4 rps`, `p95 47.64 ms` (`1,000×409`).
+  - **No authentication / RBAC:** Intentionally omitted per assessment brief (`X-Partner-Id` is an identifier, not auth). `DEMO_MODE=true` is enabled in `docker-compose.yml` so evaluators can reset the database; disable it in any non-demo deployment.
+  - **Prisma WASM query compiler overhead:** Migrating from raw `pg` to Prisma 7 added measurable per-transaction CPU overhead compared to raw `SELECT ... FOR UPDATE`, though `TC-CON-01 x10` remains well under the `1 s` p95 target (`p95Max 583.05 ms` on this host).
+  - **One-second local LLM cold start:** First Docker startup downloads `qwen2.5:1.5b` (~1 GB) in `ollama-pull` in the background; until downloaded (or if CPU inference exceeds `AI_TIMEOUT_MS`), requests fall back cleanly to `RULES`.
+  - **Noisy-partner fairness:** Rate limiting is per partner (`50/s` default), so one aggressive partner can still claim contested capacity ahead of quieter partners.
+
+---
+
 ## Local dev
 
 You do **not** need local Node/Bun to evaluate via Docker. To run locally with hot reload (web, API server, and planner worker):
