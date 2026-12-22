@@ -7,17 +7,40 @@
  */
 
 import { useEffect } from "react";
-import { CheckCircle2, Cpu, Database, RotateCw, Server, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cpu, Database, RotateCw, Server, XCircle, Zap } from "lucide-react";
 
 import { formatClockTime } from "@/lib/fleet-metrics";
 import { cn } from "@/lib/utils";
 import { useConsoleStore } from "@/stores/useConsoleStore";
+import type { ServiceHealth } from "@/types/cold-chain";
+
+function getServiceStatusBadge(
+  status: ServiceHealth["status"] | undefined,
+  serverUnreachable: boolean,
+  isWorker = false,
+): { label: string; className: string; Icon: typeof CheckCircle2 } {
+  if (serverUnreachable) {
+    return { label: "Unreachable", className: "text-danger", Icon: XCircle };
+  }
+  if (status === "DOWN") {
+    return { label: "Offline", className: "text-danger", Icon: XCircle };
+  }
+  if (status === "DEGRADED") {
+    return { label: "Degraded", className: "text-warning", Icon: AlertTriangle };
+  }
+  return {
+    label: isWorker ? "Running" : "Healthy",
+    className: "text-success",
+    Icon: CheckCircle2,
+  };
+}
 
 /**
  * Renders the System Health & Queues Bento page (`/system`).
  */
 export function SystemHealthPage() {
   const services = useConsoleStore((s) => s.services);
+  const serverUnreachable = useConsoleStore((s) => s.serverUnreachable);
   const queues = useConsoleStore((s) => s.queues);
   const failedJobs = useConsoleStore((s) => s.failedJobs);
   const retryFailedJob = useConsoleStore((s) => s.retryFailedJob);
@@ -32,6 +55,9 @@ export function SystemHealthPage() {
   }, [refreshSnapshot, connectRealtime]);
 
   const primaryServices = services.filter((s) => s.id !== "worker");
+  const workerService = services.find((s) => s.id === "worker");
+  const workerBadge = getServiceStatusBadge(workerService?.status, serverUnreachable, true);
+  const WorkerStatusIcon = workerBadge.Icon;
   const totalWaiting = queues.reduce((sum, q) => sum + q.waiting, 0);
   const totalActive = queues.reduce((sum, q) => sum + q.active, 0);
   const totalFailed = queues.reduce((sum, q) => sum + q.failed, 0);
@@ -44,11 +70,17 @@ export function SystemHealthPage() {
           {primaryServices.map((service) => {
             const Icon =
               service.id === "postgres" ? Database : service.id === "redis" ? Zap : Server;
+            const badge = getServiceStatusBadge(service.status, serverUnreachable);
             return (
               <article
                 key={service.id}
                 data-testid={`service-${service.id}`}
-                className="flex h-full flex-col justify-between gap-3 rounded-md border border-line bg-surface p-4 shadow-sm"
+                className={cn(
+                  "flex h-full flex-col justify-between gap-3 rounded-md border bg-surface p-4 shadow-sm",
+                  badge.label === "Healthy" ? "border-line" : "border-warning/50",
+                  (badge.label === "Offline" || badge.label === "Unreachable") &&
+                    "border-danger/50",
+                )}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-semibold text-muted-ink">{service.name}</span>
@@ -66,9 +98,11 @@ export function SystemHealthPage() {
                   </span>
                   <span className="text-[13px] text-muted-ink">latency</span>
                 </div>
-                <div className="flex items-center justify-between border-t border-line pt-2 text-[13px] text-muted-ink">
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-2 text-[13px] text-muted-ink">
                   <span className="truncate">{service.detail}</span>
-                  <span className="text-[12px] font-semibold text-success">Healthy</span>
+                  <span className={cn("shrink-0 text-[12px] font-semibold", badge.className)}>
+                    {badge.label}
+                  </span>
                 </div>
               </article>
             );
@@ -78,23 +112,39 @@ export function SystemHealthPage() {
         {/* Top Right (4 cols): Worker Status Tile */}
         <section
           aria-label="Worker status"
-          className="flex flex-col justify-between gap-3 rounded-md border border-line bg-surface p-4 shadow-sm lg:col-span-4"
+          data-testid="service-worker"
+          className={cn(
+            "flex flex-col justify-between gap-3 rounded-md border bg-surface p-4 shadow-sm lg:col-span-4",
+            workerBadge.label === "Running"
+              ? "border-line"
+              : workerBadge.label === "Degraded"
+                ? "border-warning/50"
+                : "border-danger/50",
+          )}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-semibold text-muted-ink">Worker</span>
+            <span className="text-[12px] font-semibold text-muted-ink">
+              {workerService?.name ?? "Planner Worker"}
+            </span>
             <span
               role="status"
-              className="inline-flex items-center gap-1 text-[12px] font-semibold text-success"
+              className={cn(
+                "inline-flex items-center gap-1 text-[12px] font-semibold",
+                workerBadge.className,
+              )}
             >
-              <CheckCircle2 className="size-3.5" aria-hidden="true" />
-              <span>Running</span>
+              <WorkerStatusIcon className="size-3.5" aria-hidden="true" />
+              <span>{workerBadge.label}</span>
             </span>
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[18px] font-semibold text-ink tabular-nums">
-              <Cpu className="size-4 text-primary" aria-hidden="true" />8 threads
+          <div className="flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1.5 text-[18px] font-semibold text-ink">
+              <Cpu className="size-4 text-primary" aria-hidden="true" />
+              {workerBadge.label === "Running" ? "Heartbeat active" : "Heartbeat unavailable"}
             </span>
-            <span className="text-[13px] text-muted-ink tabular-nums">BullMQ consumer</span>
+            <span className="text-[13px] text-muted-ink">
+              {workerService?.detail ?? "BullMQ consumer"}
+            </span>
           </div>
           <div className="flex items-center justify-between border-t border-line pt-2 text-[13px] text-muted-ink tabular-nums">
             <span>
