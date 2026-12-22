@@ -62,6 +62,26 @@ Measured clean startup time (`./scripts/verify-clean-start.sh`): **109s** from `
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart LR
+  B["Browser<br/>(React + Vite Console)"] --> WEB["Nginx web :5173<br/>(SPA + proxy)"]
+  WEB --> LB["Nginx lb :5050<br/>(ip_hash)"]
+  LB --> API["API ×3<br/>(server-1..3, NestJS + Socket.IO)"]
+
+  API --> PB["PgBouncer<br/>(transaction pool)"]
+  W["Workers ×2<br/>(worker-1..2, BullMQ + OutboxRelay)"] --> PB
+  PB --> PG[("PostgreSQL 16<br/>(Source of Truth)")]
+
+  API <--> R[("Redis 7<br/>(rate limit, sold-out cache,<br/>Pub/Sub, BullMQ queues)")]
+  W <--> R
+
+  W --> AI["Ollama (local qwen2.5:1.5b)<br/>or Gemini (optional free key)<br/>-> RULES fallback"]
+```
+
+---
+
 ## Engineering Decisions & Trade-Offs
 
 - **Why PostgreSQL row locks / OCC over Redis locks:** Capacity, allocations, shipment state, and idempotency keys must commit or roll back atomically. A Redis lock can expire during a GC pause or fail over after a write, creating split-brain overselling. Using PostgreSQL `CHECK (reserved BETWEEN 0 AND capacity)` plus optimistic CAS (`updateMany` with `version` and `reserved <= capacity - n`) in ascending `BigInt(id)` order means Redis can be wiped or stopped at any time without breaking a single guarantee.
