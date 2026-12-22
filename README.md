@@ -8,7 +8,7 @@ Real-time B2B Cold-Chain Cargo Capacity & Emergency Re-allocation Platform.
 docker compose up --build
 ```
 
-Measured clean startup time (`./scripts/verify-clean-start.sh`): **109s** from `docker compose down -v` to all core services healthy (`db`, `pgbouncer`, `redis`, `migrate`, `server-1..3`, `worker-1..2`, `lb`, `web`), plus optional local `ollama` model pull in the background.
+Measured clean startup time (`./scripts/verify-clean-start.sh`): **92s** from `docker compose down -v` to all core services healthy (`db`, `pgbouncer`, `redis`, `migrate`, `server-1..3`, `worker-1..2`, `lb`, `web`), plus optional local `ollama` model pull in the background.
 
 | Service | URL / Access |
 |---|---|
