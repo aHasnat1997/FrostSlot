@@ -33,6 +33,7 @@ export function ConsolePage() {
     auditEvents,
     bookingDrawerOpen,
     bookingOutcome,
+    demoError,
     resetNotice,
     decisionOutcome,
     partialConfirmOpen,
@@ -99,6 +100,17 @@ export function ConsolePage() {
                 Reconnect
               </button>
             }
+          />
+        </div>
+      ) : null}
+
+      {demoError ? (
+        <div className="mb-4">
+          <StatusBanner
+            tone="destructive"
+            title={demoError.title}
+            message={demoError.message}
+            testId="demo-error-banner"
           />
         </div>
       ) : null}

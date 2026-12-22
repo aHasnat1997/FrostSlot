@@ -281,4 +281,23 @@ describe("ConsolePage operational workflows", () => {
     expect(after.selectedPlanId).toBe("201");
     expect(after.decisionOutcome).toBeNull();
   });
+
+  it("U2: renders an explicit destructive banner when a demo action fails", () => {
+    render(<ConsolePage />);
+
+    act(() => {
+      useConsoleStore.setState({
+        demoError: {
+          title: "Rescue planning timed out",
+          message:
+            "Alert was stored in PostgreSQL, but the Planner Worker did not produce rescue plans within 8s. Check System Health.",
+        },
+      });
+    });
+
+    const banner = screen.getByTestId("demo-error-banner");
+    expect(banner).toHaveAttribute("role", "status");
+    expect(banner).toHaveTextContent("Rescue planning timed out");
+    expect(banner).toHaveTextContent("Planner Worker");
+  });
 });

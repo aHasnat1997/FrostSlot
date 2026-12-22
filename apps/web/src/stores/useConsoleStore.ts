@@ -61,6 +61,7 @@ export interface ConsoleStoreState {
   simulatedOutage: boolean;
   realtimeConnected: boolean;
   lastDemoSummary: string | null;
+  demoError: { title: string; message: string } | null;
   resetNotice: string | null;
   isLoading: boolean;
   partnerRequestCount: Record<string, number>;
@@ -127,6 +128,7 @@ function createBaseState(startupDate = new Date()) {
     simulatedOutage: false,
     realtimeConnected: false,
     lastDemoSummary: null,
+    demoError: null as { title: string; message: string } | null,
     resetNotice: null,
     isLoading: false,
     partnerRequestCount: {} as Record<string, number>,
@@ -203,6 +205,37 @@ function applyRescueApproval(
 }
 
 const isMockTestMode = (): boolean => import.meta.env.MODE === "test";
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+const DEMO_OUTAGE_ERROR = {
+  title: "Demo action blocked",
+  message: "API outage simulation is active. Click Restore API to resume.",
+};
+
+async function waitForIncidentPlans(
+  refresh: () => Promise<void>,
+  getIncidents: () => Incident[],
+  truckId: string,
+  zone: Zone,
+  timeoutMs = 8_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await refresh();
+    const match = getIncidents().find(
+      (i) =>
+        i.truckId === truckId &&
+        i.zone === zone &&
+        (i.status === "AWAITING_APPROVAL" || i.status === "NO_CAPACITY" || i.status === "APPROVED"),
+    );
+    if (match) return true;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return false;
+}
 
 /** Zustand hook for the FrostSlot Operations Console. */
 export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
@@ -626,16 +659,30 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
     if (!incident) return;
 
     if (!isMockTestMode()) {
+      if (get().simulatedOutage) {
+        set({ demoError: DEMO_OUTAGE_ERROR });
+        return;
+      }
       void (async () => {
-        await postReplanApi(incident.id);
-        set({
-          decisionOutcome: {
-            kind: "REPLANNED",
-            label: "Replanned",
-            message: `Requested fresh rescue planning for incident #${incident.id}.`,
-          },
-        });
-        await get().refreshSnapshot();
+        try {
+          await postReplanApi(incident.id);
+          set({
+            demoError: null,
+            decisionOutcome: {
+              kind: "REPLANNED",
+              label: "Replanned",
+              message: `Requested fresh rescue planning for incident #${incident.id}.`,
+            },
+          });
+          await get().refreshSnapshot();
+        } catch (err) {
+          set({
+            demoError: {
+              title: "Replan failed",
+              message: extractErrorMessage(err, "Unable to queue rescue replanning."),
+            },
+          });
+        }
       })();
       return;
     }
@@ -663,21 +710,49 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
 
   triggerBreakTruck: (truckId, zone) => {
     if (!isMockTestMode()) {
+      if (get().simulatedOutage) {
+        set({ demoError: DEMO_OUTAGE_ERROR });
+        return;
+      }
       const holdMinutes = truckId === "TRK-04" && zone === "FROZEN" ? 21 : 38;
       void (async () => {
-        await postAlertApi({
-          eventId: `ui-break-${truckId}-${zone}-${Date.now()}`,
-          truckId,
-          zone,
-          holdMinutes,
-        });
-        set({
-          decisionOutcome: null,
-          bookingOutcome: null,
-          lastDemoSummary: null,
-          resetNotice: null,
-        });
-        await get().refreshSnapshot();
+        try {
+          await postAlertApi({
+            eventId: `ui-break-${truckId}-${zone}-${Date.now()}`,
+            truckId,
+            zone,
+            holdMinutes,
+          });
+          set({
+            demoError: null,
+            decisionOutcome: null,
+            bookingOutcome: null,
+            lastDemoSummary: null,
+            resetNotice: null,
+          });
+          const ready = await waitForIncidentPlans(
+            () => get().refreshSnapshot(),
+            () => get().incidents,
+            truckId,
+            zone,
+          );
+          if (!ready) {
+            set({
+              demoError: {
+                title: "Rescue planning timed out",
+                message:
+                  "Alert was stored in PostgreSQL, but the Planner Worker did not produce rescue plans within 8s. Check System Health.",
+              },
+            });
+          }
+        } catch (err) {
+          set({
+            demoError: {
+              title: `Failed to break ${truckId} ${zone}`,
+              message: extractErrorMessage(err, "Unable to submit cooling failure alert."),
+            },
+          });
+        }
       })();
       return;
     }
@@ -755,39 +830,53 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
 
   runFlashSurge: () => {
     if (!isMockTestMode()) {
+      if (get().simulatedOutage) {
+        set({ demoError: DEMO_OUTAGE_ERROR });
+        return;
+      }
       void (async () => {
-        const partners = ["PARTNER-A", "PARTNER-B", "PARTNER-C", "PARTNER-D", "PARTNER-E"];
-        const deadline = addMinutesIso(new Date(), 720);
-        const batchTs = Date.now();
-        const outcomes = await Promise.all(
-          Array.from({ length: 15 }, (_, idx) =>
-            postBookingApi(
-              {
-                partnerId: partners[idx % partners.length]!,
-                idempotencyKey: `surge-${batchTs}-${idx}`,
-                originHub: "Dhaka",
-                destinationHub: "Chattogram",
-                zone: "CHILLED",
-                pallets: 1,
-                spoilageDeadline: deadline,
-              },
-              { clientIdOverride: `demo-surge-${batchTs}-${idx}` },
+        try {
+          const partners = ["PARTNER-A", "PARTNER-B", "PARTNER-C", "PARTNER-D", "PARTNER-E"];
+          const deadline = addMinutesIso(new Date(), 720);
+          const batchTs = Date.now();
+          const outcomes = await Promise.all(
+            Array.from({ length: 15 }, (_, idx) =>
+              postBookingApi(
+                {
+                  partnerId: partners[idx % partners.length]!,
+                  idempotencyKey: `surge-${batchTs}-${idx}`,
+                  originHub: "Dhaka",
+                  destinationHub: "Chattogram",
+                  zone: "CHILLED",
+                  pallets: 1,
+                  spoilageDeadline: deadline,
+                },
+                { clientIdOverride: `demo-surge-${batchTs}-${idx}` },
+              ),
             ),
-          ),
-        );
-        const succeeded = outcomes.filter((o) => o.kind === "BOOKED").length;
-        const rejected = outcomes.filter((o) => o.httpStatus === 409).length;
-        const msg = `Flash Surge: ${succeeded} bookings succeeded (201), ${rejected} rejected (409 INSUFFICIENT_CAPACITY).`;
-        set({
-          lastDemoSummary: msg,
-          resetNotice: null,
-          bookingOutcome: {
-            kind: succeeded > 0 ? "BOOKED" : "REJECTED",
-            httpStatus: succeeded > 0 ? 201 : 409,
-            message: msg,
-          },
-        });
-        await get().refreshSnapshot();
+          );
+          const succeeded = outcomes.filter((o) => o.kind === "BOOKED").length;
+          const rejected = outcomes.filter((o) => o.httpStatus === 409).length;
+          const msg = `Flash Surge: ${succeeded} bookings succeeded (201), ${rejected} rejected (409 INSUFFICIENT_CAPACITY).`;
+          set({
+            demoError: null,
+            lastDemoSummary: msg,
+            resetNotice: null,
+            bookingOutcome: {
+              kind: succeeded > 0 ? "BOOKED" : "REJECTED",
+              httpStatus: succeeded > 0 ? 201 : 409,
+              message: msg,
+            },
+          });
+          await get().refreshSnapshot();
+        } catch (err) {
+          set({
+            demoError: {
+              title: "Flash surge failed",
+              message: extractErrorMessage(err, "Unable to reach booking API during flash surge."),
+            },
+          });
+        }
       })();
       return;
     }
@@ -829,28 +918,46 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
 
   runRetryStorm: () => {
     if (!isMockTestMode()) {
+      if (get().simulatedOutage) {
+        set({ demoError: DEMO_OUTAGE_ERROR });
+        return;
+      }
       void (async () => {
-        const key = `retry-storm-${Date.now()}`;
-        const deadline = addMinutesIso(new Date(), 720);
-        let lastOutcome: BookingOutcome | null = null;
-        for (let i = 0; i < 5; i += 1) {
-          lastOutcome = await postBookingApi(
-            {
-              partnerId: "PARTNER-A",
-              idempotencyKey: key,
-              originHub: "Dhaka",
-              destinationHub: "Khulna",
-              zone: "CHILLED",
-              pallets: 2,
-              spoilageDeadline: deadline,
+        try {
+          const key = `retry-storm-${Date.now()}`;
+          const deadline = addMinutesIso(new Date(), 720);
+          let lastOutcome: BookingOutcome | null = null;
+          for (let i = 0; i < 5; i += 1) {
+            lastOutcome = await postBookingApi(
+              {
+                partnerId: "PARTNER-A",
+                idempotencyKey: key,
+                originHub: "Dhaka",
+                destinationHub: "Khulna",
+                zone: "CHILLED",
+                pallets: 2,
+                spoilageDeadline: deadline,
+              },
+              { clientIdOverride: `demo-retry-${key}` },
+            );
+          }
+          if (lastOutcome) {
+            set({
+              demoError: null,
+              bookingOutcome: lastOutcome,
+              lastDemoSummary: lastOutcome.message,
+              resetNotice: null,
+            });
+          }
+          await get().refreshSnapshot();
+        } catch (err) {
+          set({
+            demoError: {
+              title: "Retry storm failed",
+              message: extractErrorMessage(err, "Unable to reach booking API during retry storm."),
             },
-            { clientIdOverride: `demo-retry-${key}` },
-          );
+          });
         }
-        if (lastOutcome) {
-          set({ bookingOutcome: lastOutcome, lastDemoSummary: lastOutcome.message, resetNotice: null });
-        }
-        await get().refreshSnapshot();
       })();
       return;
     }
@@ -876,43 +983,59 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
 
   triggerCompetingApproval: () => {
     if (!isMockTestMode()) {
+      if (get().simulatedOutage) {
+        set({ demoError: DEMO_OUTAGE_ERROR });
+        return;
+      }
       void (async () => {
-        const inc = get().incidents.find((i) => i.id === get().activeIncidentId);
-        if (!inc || inc.status !== "AWAITING_APPROVAL" || inc.plans.length < 2) {
-          const msg =
-            "Break TRK-03 Chilled first to create an incident with 2 rescue plans, then click Competing Approval.";
+        try {
+          const inc = get().incidents.find((i) => i.id === get().activeIncidentId);
+          if (!inc || inc.status !== "AWAITING_APPROVAL" || inc.plans.length < 2) {
+            const msg =
+              "Break TRK-03 Chilled first to create an incident with 2 rescue plans, then click Competing Approval.";
+            set({
+              demoError: null,
+              decisionOutcome: {
+                kind: "CONFLICT",
+                label: "Action needed",
+                message: msg,
+              },
+              lastDemoSummary: msg,
+            });
+            return;
+          }
+          const [r1, r2] = await Promise.all([
+            postApprovePlanApi({
+              incidentId: inc.id,
+              planId: inc.plans[0]!.id,
+              expectedVersion: inc.version,
+              actor: "dispatcher-1",
+            }),
+            postApprovePlanApi({
+              incidentId: inc.id,
+              planId: inc.plans[1]!.id,
+              expectedVersion: inc.version,
+              actor: "dispatcher-2",
+            }),
+          ]);
+          const conflict = [r1, r2].find((r) => r.kind === "CONFLICT") ?? r1;
           set({
-            decisionOutcome: {
-              kind: "CONFLICT",
-              label: "Action needed",
-              message: msg,
-            },
-            lastDemoSummary: msg,
+            demoError: null,
+            decisionOutcome: conflict,
+            bookingOutcome: null,
+            resetNotice: null,
+            lastDemoSummary:
+              "Competing Approval: exactly 1 dispatcher won, 1 received clean 409 conflict.",
           });
-          return;
+          await get().refreshSnapshot();
+        } catch (err) {
+          set({
+            demoError: {
+              title: "Competing approval failed",
+              message: extractErrorMessage(err, "Unable to execute competing approvals."),
+            },
+          });
         }
-        const [r1, r2] = await Promise.all([
-          postApprovePlanApi({
-            incidentId: inc.id,
-            planId: inc.plans[0]!.id,
-            expectedVersion: inc.version,
-            actor: "dispatcher-1",
-          }),
-          postApprovePlanApi({
-            incidentId: inc.id,
-            planId: inc.plans[1]!.id,
-            expectedVersion: inc.version,
-            actor: "dispatcher-2",
-          }),
-        ]);
-        const conflict = [r1, r2].find((r) => r.kind === "CONFLICT") ?? r1;
-        set({
-          decisionOutcome: conflict,
-          bookingOutcome: null,
-          resetNotice: null,
-          lastDemoSummary: "Competing Approval: exactly 1 dispatcher won, 1 received clean 409 conflict.",
-        });
-        await get().refreshSnapshot();
       })();
       return;
     }
@@ -959,20 +1082,48 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
 
   triggerNoCapacity: () => {
     if (!isMockTestMode()) {
+      if (get().simulatedOutage) {
+        set({ demoError: DEMO_OUTAGE_ERROR });
+        return;
+      }
       void (async () => {
-        await postAlertApi({
-          eventId: `ui-no-cap-trk05-${Date.now()}`,
-          truckId: "TRK-05",
-          zone: "FROZEN",
-          holdMinutes: 30,
-        });
-        set({
-          decisionOutcome: null,
-          bookingOutcome: null,
-          lastDemoSummary: null,
-          resetNotice: null,
-        });
-        await get().refreshSnapshot();
+        try {
+          await postAlertApi({
+            eventId: `ui-no-cap-trk05-${Date.now()}`,
+            truckId: "TRK-05",
+            zone: "FROZEN",
+            holdMinutes: 30,
+          });
+          set({
+            demoError: null,
+            decisionOutcome: null,
+            bookingOutcome: null,
+            lastDemoSummary: null,
+            resetNotice: null,
+          });
+          const ready = await waitForIncidentPlans(
+            () => get().refreshSnapshot(),
+            () => get().incidents,
+            "TRK-05",
+            "FROZEN",
+          );
+          if (!ready) {
+            set({
+              demoError: {
+                title: "Rescue planning timed out",
+                message:
+                  "Alert was stored in PostgreSQL, but the Planner Worker did not update the incident within 8s. Check System Health.",
+              },
+            });
+          }
+        } catch (err) {
+          set({
+            demoError: {
+              title: "No Capacity demo failed",
+              message: extractErrorMessage(err, "Unable to submit TRK-05 cooling failure alert."),
+            },
+          });
+        }
       })();
       return;
     }
@@ -1025,9 +1176,23 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
 
   retryFailedJob: (jobId) => {
     if (!isMockTestMode()) {
+      if (get().simulatedOutage) {
+        set({ demoError: DEMO_OUTAGE_ERROR });
+        return;
+      }
       void (async () => {
-        await postRetryJobApi(jobId);
-        await get().refreshSnapshot();
+        try {
+          await postRetryJobApi(jobId);
+          set({ demoError: null });
+          await get().refreshSnapshot();
+        } catch (err) {
+          set({
+            demoError: {
+              title: "Job retry failed",
+              message: extractErrorMessage(err, `Unable to retry dead-letter job ${jobId}.`),
+            },
+          });
+        }
       })();
       return;
     }
@@ -1048,20 +1213,30 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
   resetDemo: () => {
     if (!isMockTestMode()) {
       void (async () => {
-        await postResetDemoApi();
-        const resetMsg = "Demo reset — 6-truck seed fleet restored (48/86 reserved, 38 healthy free).";
-        set({
-          activeIncidentId: null,
-          selectedPlanId: null,
-          bookingOutcome: null,
-          resetNotice: resetMsg,
-          decisionOutcome: null,
-          partialConfirmOpen: false,
-          simulatedOutage: false,
-          serverUnreachable: false,
-          lastDemoSummary: null,
-        });
-        await get().refreshSnapshot();
+        try {
+          await postResetDemoApi();
+          const resetMsg = "Demo reset — 6-truck seed fleet restored (48/86 reserved, 38 healthy free).";
+          set({
+            activeIncidentId: null,
+            selectedPlanId: null,
+            bookingOutcome: null,
+            demoError: null,
+            resetNotice: resetMsg,
+            decisionOutcome: null,
+            partialConfirmOpen: false,
+            simulatedOutage: false,
+            serverUnreachable: false,
+            lastDemoSummary: null,
+          });
+          await get().refreshSnapshot();
+        } catch (err) {
+          set({
+            demoError: {
+              title: "Reset demo failed",
+              message: extractErrorMessage(err, "Unable to reset demo database."),
+            },
+          });
+        }
       })();
       return;
     }

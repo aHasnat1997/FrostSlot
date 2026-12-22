@@ -178,6 +178,12 @@ export async function postAlertApi(input: {
       occurredAt: input.occurredAt ?? new Date().toISOString(),
     }),
   });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Alert request failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
   return res.status;
 }
 
@@ -296,13 +302,31 @@ export async function postPickupApi(input: {
 }
 
 export async function postReplanApi(incidentId: string): Promise<void> {
-  await fetch(`/api/incidents/${incidentId}/replan`, { method: "POST" });
+  const res = await fetch(`/api/incidents/${incidentId}/replan`, { method: "POST" });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Replan request failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
 }
 
 export async function postRetryJobApi(jobId: string): Promise<void> {
-  await fetch(`/api/system/jobs/${jobId}/retry`, { method: "POST" });
+  const res = await fetch(`/api/system/jobs/${jobId}/retry`, { method: "POST" });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Retry job failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
 }
 
 export async function postResetDemoApi(): Promise<void> {
-  await fetch("/api/test/reset", { method: "POST" });
+  const res = await fetch("/api/test/reset", { method: "POST" });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Reset demo failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
 }
