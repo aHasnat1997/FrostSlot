@@ -30,11 +30,14 @@ describe("fleet-metrics utilities", () => {
   it("marks spoilage countdown urgent when under 10 minutes remain", () => {
     const urgent = formatSpoilageCountdown(addMinutesIso(FIXED_T, 8), FIXED_T);
     const normal = formatSpoilageCountdown(addMinutesIso(FIXED_T, 21), FIXED_T);
+    const expired = formatSpoilageCountdown(addMinutesIso(FIXED_T, 0), FIXED_T);
 
     expect(urgent.isUrgent).toBe(true);
-    expect(urgent.label).toBe("8m left");
+    expect(urgent.label).toMatch(/^Spoils at \d{2}:\d{2} · 8 min left$/);
     expect(normal.isUrgent).toBe(false);
-    expect(normal.label).toBe("21m left");
+    expect(normal.label).toMatch(/^Spoils at \d{2}:\d{2} · 21 min left$/);
+    expect(expired.isUrgent).toBe(true);
+    expect(expired.label).toMatch(/^Spoils at \d{2}:\d{2} · Expired$/);
   });
 
   it("previews booking only on undeparted trucks arriving before deadline", () => {

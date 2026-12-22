@@ -395,4 +395,14 @@ describe("ConsolePage operational workflows", () => {
     const evacuatedSlots = compRow.querySelectorAll('[data-slot-state="failed-evacuated"]');
     expect(evacuatedSlots).toHaveLength(8);
   });
+
+  it("U12: uses unified 'Spoils at HH:MM · N min left' countdown format", async () => {
+    const user = userEvent.setup();
+    render(<ConsolePage />);
+
+    await user.click(screen.getByRole("button", { name: /Break TRK-03 Chilled/i }));
+    const pattern = /^Spoils at \d{2}:\d{2} · \d+ min left$/;
+    expect(screen.getByTestId("spoilage-countdown").textContent).toMatch(pattern);
+    expect(screen.getByTestId("kpi-incidents").textContent).toMatch(/Spoils at \d{2}:\d{2} · \d+ min left/);
+  });
 });

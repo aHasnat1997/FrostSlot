@@ -159,7 +159,7 @@ export function FleetKpiRow({
                   countdown.isUrgent ? "text-danger" : "text-danger",
                 )}
               >
-                {countdown.minutesRemaining} min to spoilage
+                {countdown.label}
               </span>
             </div>
             <div className="flex items-center justify-between border-t border-line pt-2 text-[13px] text-muted-ink">

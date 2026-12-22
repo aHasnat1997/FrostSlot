@@ -98,18 +98,15 @@ export function formatSpoilageCountdown(
 ): { minutesRemaining: number; label: string; isUrgent: boolean } {
   const diffMs = new Date(deadlineIso).getTime() - now.getTime();
   const minutesRemaining = Math.max(0, Math.round(diffMs / 60_000));
+  const spoilsClock = formatClockTime(deadlineIso);
 
   if (minutesRemaining === 0) {
-    return { minutesRemaining: 0, label: "Expired", isUrgent: true };
+    return { minutesRemaining: 0, label: `Spoils at ${spoilsClock} · Expired`, isUrgent: true };
   }
-
-  const hours = Math.floor(minutesRemaining / 60);
-  const mins = minutesRemaining % 60;
-  const label = hours > 0 ? `${hours}h ${mins}m left` : `${mins}m left`;
 
   return {
     minutesRemaining,
-    label,
+    label: `Spoils at ${spoilsClock} · ${minutesRemaining} min left`,
     isUrgent: minutesRemaining < 10,
   };
 }
