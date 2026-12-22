@@ -24,4 +24,16 @@ describe("Header", () => {
     expect(screen.getByRole("button", { name: /New booking/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Reset demo/i })).not.toBeInTheDocument();
   });
+
+  it("U17: hides duplicate secondary Socket.IO pill on narrow mobile viewports", () => {
+    render(
+      <MemoryRouter>
+        <Header />
+      </MemoryRouter>,
+    );
+
+    const realtimePill = screen.getByTestId("realtime-status");
+    expect(realtimePill).toHaveClass("hidden");
+    expect(realtimePill).toHaveClass("sm:inline-flex");
+  });
 });
