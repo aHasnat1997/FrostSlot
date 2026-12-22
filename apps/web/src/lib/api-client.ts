@@ -16,6 +16,7 @@ import type {
   Truck,
   Zone,
 } from "@/types/cold-chain";
+import { formatAllocationSummary } from "./fleet-metrics";
 import { getBrowserClientId } from "./client-identity";
 
 function clientHeaders(clientIdOverride?: string): Record<string, string> {
@@ -96,12 +97,14 @@ export async function postBookingApi(
     const allocs = Array.isArray(data.allocations)
       ? (data.allocations as Array<{ truckCode?: string; pallets?: number }>)
       : [];
-    const summary = allocs.map((a) => `${a.truckCode ?? "?"} (+${a.pallets ?? 0})`).join(", ");
+    const summary = formatAllocationSummary(
+      allocs.map((a) => ({ truckId: a.truckCode ?? "?", pallets: a.pallets ?? 0 })),
+    );
     return {
       kind: "BOOKED",
       httpStatus: 201,
       shipmentId: code,
-      message: `201 BOOKED — Shipment ${code} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"}) allocated across ${summary}.`,
+      message: `201 BOOKED — Shipment ${code} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"})${summary ? ` allocated ${summary}` : ""}.`,
     };
   }
 

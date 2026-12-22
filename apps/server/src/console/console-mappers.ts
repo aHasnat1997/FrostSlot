@@ -17,6 +17,16 @@ export function strategyLabelOf(strategy: string): string {
   }
 }
 
+export function formatAllocationSummary(
+  allocations: Array<{ truckCode?: string; pallets?: number }>,
+): string {
+  if (allocations.length === 0) return "";
+  if (allocations.length === 1) {
+    return `on ${allocations[0]!.truckCode ?? "?"}`;
+  }
+  return `split ${allocations.map((a) => `${a.truckCode ?? "?"} ×${a.pallets ?? 0}`).join(", ")}`;
+}
+
 export function formatAuditSummary(
   action: string,
   details: Record<string, unknown> | null,
@@ -26,12 +36,10 @@ export function formatAuditSummary(
   switch (action) {
     case "BOOKING_CREATED": {
       const allocs = Array.isArray(d.allocations)
-        ? (d.allocations as Array<{ truckCode?: string; pallets?: number }>)
-            .map((a) => `${a.truckCode ?? "?"} (+${a.pallets ?? 0})`)
-            .join(", ")
+        ? formatAllocationSummary(d.allocations as Array<{ truckCode?: string; pallets?: number }>)
         : "";
       const count = Number(d.pallets ?? 0);
-      return `Booked ${String(d.shipmentCode ?? "")} (${count} ${String(d.zone ?? "")} ${count === 1 ? "pallet" : "pallets"})${allocs ? ` on ${allocs}` : ""}.`;
+      return `Booked ${String(d.shipmentCode ?? "")} (${count} ${String(d.zone ?? "")} ${count === 1 ? "pallet" : "pallets"})${allocs ? ` ${allocs}` : ""}.`;
     }
     case "INCIDENT_OPENED":
       return `Incident #${incidentId ?? "?"} opened (${String(d.kind ?? "COOLING_FAILURE")} on ${String(d.zone ?? "compartment")}).`;

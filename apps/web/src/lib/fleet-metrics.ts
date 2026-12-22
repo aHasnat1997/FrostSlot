@@ -139,6 +139,20 @@ export function formatRelativeDeparture(
 }
 
 /**
+ * Formats booking allocations without meaningless `(+N)` suffixes (U9).
+ * Single-truck: `"on TRK-06"`. Multi-truck: `"split TRK-01 ×6, TRK-04 ×2"`.
+ */
+export function formatAllocationSummary(
+  allocations: Array<{ truckId: string; pallets: number }>,
+): string {
+  if (allocations.length === 0) return "";
+  if (allocations.length === 1) {
+    return `on ${allocations[0]!.truckId}`;
+  }
+  return `split ${allocations.map((a) => `${a.truckId} ×${a.pallets}`).join(", ")}`;
+}
+
+/**
  * Formats an ISO timestamp into a short `HH:mm` clock string.
  *
  * @param iso - ISO timestamp string.

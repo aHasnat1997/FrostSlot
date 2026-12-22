@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeBookingPreview,
   computeFleetMetrics,
+  formatAllocationSummary,
   formatSpoilageCountdown,
   generateRescuePlans,
 } from "@/lib/fleet-metrics";
@@ -107,5 +108,15 @@ describe("fleet-metrics utilities", () => {
     expect(plans[0]?.moves).toEqual([
       { toTruckId: "TRK-01", toCompartmentId: "TRK-01-FROZEN", pallets: 2 },
     ]);
+  });
+
+  it("U9: formats single and split booking allocations cleanly without (+N) suffix", () => {
+    expect(formatAllocationSummary([{ truckId: "TRK-06", pallets: 1 }])).toBe("on TRK-06");
+    expect(
+      formatAllocationSummary([
+        { truckId: "TRK-01", pallets: 6 },
+        { truckId: "TRK-04", pallets: 2 },
+      ]),
+    ).toBe("split TRK-01 ×6, TRK-04 ×2");
   });
 });

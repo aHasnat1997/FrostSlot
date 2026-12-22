@@ -20,7 +20,7 @@ import {
   postRetryJobApi,
 } from "@/lib/api-client";
 import { connectRealtimeClient, disconnectRealtimeClient } from "@/lib/realtime-client";
-import { computeBookingPreview, generateRescuePlans } from "@/lib/fleet-metrics";
+import { computeBookingPreview, formatAllocationSummary, generateRescuePlans } from "@/lib/fleet-metrics";
 import { addMinutesIso, createInitialMockState } from "@/mocks/seed-data";
 import type {
   AuditEvent,
@@ -478,11 +478,14 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       createdAt: new Date().toISOString(),
     };
 
+    const allocSummary = formatAllocationSummary(
+      preview.plannedAllocations.map((a) => ({ truckId: a.truckId, pallets: a.allocatedPallets })),
+    );
     const outcome: BookingOutcome = {
       kind: "BOOKED",
       httpStatus: 201,
       shipmentId,
-      message: `201 BOOKED — Shipment ${shipmentId} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"}) allocated across ${preview.plannedAllocations.map((a) => `${a.truckId} (+${a.allocatedPallets})`).join(", ")}.`,
+      message: `201 BOOKED — Shipment ${shipmentId} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"})${allocSummary ? ` allocated ${allocSummary}` : ""}.`,
     };
 
     const audit = makeAudit(
