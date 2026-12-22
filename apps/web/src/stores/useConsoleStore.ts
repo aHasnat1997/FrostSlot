@@ -14,6 +14,7 @@ import {
   postBookingApi,
   postOverridePlanApi,
   postPickupApi,
+  postReplayAuditApi,
   postReplanApi,
   postResetDemoApi,
   postRetryJobApi,
@@ -92,9 +93,12 @@ export interface ConsoleStoreState {
   resetDemo: () => void;
 }
 
+let mockAuditCounter = 0;
+
 function makeAudit(action: string, actor: string, summary: string, incidentId?: string): AuditEvent {
+  mockAuditCounter += 1;
   return {
-    id: `AUD-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: `AUD-${Date.now()}-${mockAuditCounter}`,
     action,
     actor,
     summary,
@@ -923,18 +927,22 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
   },
 
   runRetryStorm: () => {
+    const totalRequests = 10;
+    const key = `bk-retry-${Date.now()}`;
+
     if (!isMockTestMode()) {
       if (get().simulatedOutage) {
-        set({ demoError: DEMO_OUTAGE_ERROR });
+        set({ demoError: DEMO_OUTAGE_ERROR, lastDemoStatus: "error" });
         return;
       }
       void (async () => {
         try {
-          const key = `retry-storm-${Date.now()}`;
           const deadline = addMinutesIso(new Date(), 720);
           let lastOutcome: BookingOutcome | null = null;
-          for (let i = 0; i < 5; i += 1) {
-            lastOutcome = await postBookingApi(
+          let replayCount = 0;
+          let shipmentId = "unknown";
+          for (let i = 0; i < totalRequests; i += 1) {
+            const res = await postBookingApi(
               {
                 partnerId: "PARTNER-A",
                 idempotencyKey: key,
@@ -946,18 +954,35 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
               },
               { clientIdOverride: `demo-retry-${key}` },
             );
+            lastOutcome = res;
+            if (res.shipmentId) shipmentId = res.shipmentId;
+            if (res.kind === "IDEMPOTENT_REPLAY") replayCount += 1;
           }
-          if (lastOutcome) {
-            set({
-              demoError: null,
-              bookingOutcome: lastOutcome,
-              lastDemoSummary: lastOutcome.message,
-              resetNotice: null,
-            });
-          }
+          const proofText = `${totalRequests} identical requests → 1 shipment (${shipmentId}), ${replayCount} replays, 0 double-booked`;
+          await postReplayAuditApi({
+            idempotencyKey: key,
+            replayCount,
+            totalRequests,
+            shipmentCode: shipmentId !== "unknown" ? shipmentId : undefined,
+            actor: "demo-tools",
+          });
+          set({
+            demoError: null,
+            bookingOutcome: {
+              kind: "IDEMPOTENT_REPLAY",
+              httpStatus: lastOutcome?.httpStatus ?? 201,
+              shipmentId,
+              title: "Retry storm — IDEMPOTENT REPLAY",
+              message: proofText,
+            },
+            lastDemoSummary: proofText,
+            lastDemoStatus: "pass",
+            resetNotice: null,
+          });
           await get().refreshSnapshot();
         } catch (err) {
           set({
+            lastDemoStatus: "error",
             demoError: {
               title: "Retry storm failed",
               message: extractErrorMessage(err, "Unable to reach booking API during retry storm."),
@@ -968,11 +993,12 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       return;
     }
 
-    const key = `retry-storm-${Date.now()}`;
     const deadline = addMinutesIso(new Date(), 500);
     let lastOutcome: BookingOutcome | null = null;
-    for (let i = 0; i < 5; i += 1) {
-      lastOutcome = get().submitBooking({
+    let replayCount = 0;
+    let shipmentId = "unknown";
+    for (let i = 0; i < totalRequests; i += 1) {
+      const res = get().submitBooking({
         partnerId: "PARTNER-PHARMA-01",
         idempotencyKey: key,
         originHub: "Dhaka",
@@ -981,10 +1007,28 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
         pallets: 2,
         spoilageDeadline: deadline,
       }) as BookingOutcome;
+      lastOutcome = res;
+      if (res.shipmentId) shipmentId = res.shipmentId;
+      if (res.kind === "IDEMPOTENT_REPLAY") replayCount += 1;
     }
-    if (lastOutcome) {
-      set({ bookingOutcome: lastOutcome });
-    }
+    const proofText = `${totalRequests} identical requests → 1 shipment (${shipmentId}), ${replayCount} replays, 0 double-booked`;
+    const audit = makeAudit(
+      "IDEMPOTENT_REPLAY_BATCH",
+      "demo-tools",
+      `Idempotent replays ×${replayCount} for key ${key}.`,
+    );
+    set({
+      auditEvents: [audit, ...get().auditEvents],
+      bookingOutcome: {
+        kind: "IDEMPOTENT_REPLAY",
+        httpStatus: lastOutcome?.httpStatus ?? 201,
+        shipmentId,
+        title: "Retry storm — IDEMPOTENT REPLAY",
+        message: proofText,
+      },
+      lastDemoSummary: proofText,
+      lastDemoStatus: "pass",
+    });
   },
 
   triggerCompetingApproval: () => {

@@ -56,6 +56,8 @@ export function formatAuditSummary(
       return `Cargo pickup confirmed for incident #${incidentId ?? "?"}.`;
     case "OVERRIDE_BLOCKED":
       return `Override blocked after pickup (409 ALREADY_PICKED_UP) on incident #${incidentId ?? "?"}.`;
+    case "IDEMPOTENT_REPLAY_BATCH":
+      return `Idempotent replays ×${Number(d.replayCount ?? 0)} for key ${String(d.idempotencyKey ?? "?")}.`;
     default:
       return action;
   }

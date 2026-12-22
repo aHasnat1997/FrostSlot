@@ -1,5 +1,5 @@
 import { env } from "@FrostSlot/env/server";
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { Queue } from "bullmq";
 import Redis from "ioredis";
 
@@ -379,5 +379,62 @@ export class ConsoleService {
       data: { retried_at: this.clock.now() },
     });
     return { retried: true, id: row.id.toString() };
+  }
+
+  async recordReplayBatchAudit(body: {
+    idempotencyKey?: unknown;
+    replayCount?: unknown;
+    totalRequests?: unknown;
+    shipmentCode?: unknown;
+    actor?: unknown;
+  }) {
+    const idempotencyKey =
+      typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+    const replayCount = Number(body.replayCount);
+    const totalRequests = Number(body.totalRequests ?? replayCount + 1);
+    const shipmentCode =
+      typeof body.shipmentCode === "string" ? body.shipmentCode.trim() : "";
+    const actor =
+      typeof body.actor === "string" && body.actor.trim().length > 0
+        ? body.actor.trim()
+        : "demo-tools";
+
+    if (!idempotencyKey) {
+      throw new BadRequestException({
+        code: "INVALID_IDEMPOTENCY_KEY",
+        message: "idempotencyKey is required",
+      });
+    }
+    if (!Number.isInteger(replayCount) || replayCount < 0) {
+      throw new BadRequestException({
+        code: "INVALID_REPLAY_COUNT",
+        message: "replayCount must be a non-negative integer",
+      });
+    }
+
+    const row = await this.db.prisma.audit_event.create({
+      data: {
+        incident_id: null,
+        seq: null,
+        actor,
+        action: "IDEMPOTENT_REPLAY_BATCH",
+        outcome: "REPLAYED",
+        details: {
+          idempotencyKey,
+          replayCount,
+          totalRequests: Number.isInteger(totalRequests) && totalRequests >= 1 ? totalRequests : replayCount + 1,
+          shipmentCode: shipmentCode || null,
+        },
+        occurred_at: this.clock.now(),
+      },
+      select: { id: true, action: true, occurred_at: true },
+    });
+
+    return {
+      recorded: true,
+      id: row.id.toString(),
+      action: row.action,
+      occurredAt: row.occurred_at.toISOString(),
+    };
   }
 }

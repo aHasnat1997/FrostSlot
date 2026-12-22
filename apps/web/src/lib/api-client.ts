@@ -330,3 +330,23 @@ export async function postResetDemoApi(): Promise<void> {
     );
   }
 }
+
+export async function postReplayAuditApi(input: {
+  idempotencyKey: string;
+  replayCount: number;
+  totalRequests: number;
+  shipmentCode?: string;
+  actor?: string;
+}): Promise<void> {
+  const res = await fetch("/api/console/audit/replays", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...clientHeaders() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Replay audit failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
+}

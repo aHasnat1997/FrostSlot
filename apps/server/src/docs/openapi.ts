@@ -583,6 +583,42 @@ export const OPENAPI_SPEC = {
         },
       },
     },
+    "/api/console/audit/replays": {
+      post: {
+        tags: ["Health & Console"],
+        summary: "Record aggregated idempotent replay batch audit event",
+        description: "Persists one aggregated `IDEMPOTENT_REPLAY_BATCH` row in `audit_event` (`incident_id: null`, `seq: null`) for a retry storm.",
+        operationId: "recordReplayBatchAudit",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["idempotencyKey", "replayCount"],
+                properties: {
+                  idempotencyKey: { type: "string", example: "bk-retry-123456" },
+                  replayCount: { type: "integer", minimum: 0, example: 9 },
+                  totalRequests: { type: "integer", minimum: 1, example: 10 },
+                  shipmentCode: { type: "string", example: "SHP-2001" },
+                  actor: { type: "string", example: "demo-tools" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "201": {
+            description: "Aggregated replay audit row recorded.",
+            content: { "application/json": { schema: { type: "object", additionalProperties: true } } },
+          },
+          "400": {
+            description: "Invalid idempotencyKey or replayCount.",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+          },
+        },
+      },
+    },
     "/api/system/jobs/{id}/retry": {
       post: {
         tags: ["Health & Console"],

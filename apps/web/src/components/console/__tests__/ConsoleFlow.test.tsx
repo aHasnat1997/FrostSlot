@@ -335,4 +335,24 @@ describe("ConsolePage operational workflows", () => {
     expect(proof).toHaveTextContent(longSummary);
     expect(proof).not.toHaveClass("truncate");
   });
+
+  it("U7: retry storm shows N-request proof summary and writes one aggregated replay audit row", async () => {
+    const user = userEvent.setup();
+    render(<ConsolePage />);
+
+    await user.click(screen.getByRole("button", { name: /Retry storm/i }));
+
+    const banner = screen.getByTestId("console-booking-status");
+    expect(banner).toHaveTextContent("IDEMPOTENT REPLAY");
+    expect(banner).toHaveTextContent(/10 identical requests → 1 shipment \(SHP-\d+\), 9 replays, 0 double-booked/);
+
+    const proof = screen.getByTestId("demo-proof-text");
+    expect(proof).toHaveTextContent(/10 identical requests → 1 shipment \(SHP-\d+\), 9 replays, 0 double-booked/);
+
+    const replayRows = useConsoleStore
+      .getState()
+      .auditEvents.filter((e) => e.action === "IDEMPOTENT_REPLAY_BATCH");
+    expect(replayRows).toHaveLength(1);
+    expect(replayRows[0]!.summary).toMatch(/^Idempotent replays ×9 for key bk-retry-\d+\.$/);
+  });
 });
