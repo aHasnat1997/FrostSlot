@@ -103,19 +103,27 @@ export function TruckCard({ truck }: TruckCardProps) {
                 zone={comp.zone}
                 status={comp.status}
               />
-              {isFailed ? (
-                <span className="text-[12px] leading-[16px] font-semibold text-danger">
-                  {comp.status}
+              {isFailed && comp.reservedPallets === 0 ? (
+                <span className="min-w-10 text-right text-[12px] leading-[16px] font-semibold whitespace-nowrap text-muted-ink tabular-nums">
+                  Evacuated · 0/{comp.capacityPallets}
                 </span>
-              ) : null}
-              <span
-                className={cn(
-                  "min-w-10 text-right text-[14px] leading-[20px] font-semibold tabular-nums",
-                  isFailed ? "text-danger" : "text-ink",
-                )}
-              >
-                {comp.reservedPallets}/{comp.capacityPallets}
-              </span>
+              ) : (
+                <>
+                  {isFailed ? (
+                    <span className="text-[12px] leading-[16px] font-semibold text-danger">
+                      {comp.status}
+                    </span>
+                  ) : null}
+                  <span
+                    className={cn(
+                      "min-w-10 text-right text-[14px] leading-[20px] font-semibold tabular-nums",
+                      isFailed ? "text-danger" : "text-ink",
+                    )}
+                  >
+                    {comp.reservedPallets}/{comp.capacityPallets}
+                  </span>
+                </>
+              )}
             </div>
           );
         })}

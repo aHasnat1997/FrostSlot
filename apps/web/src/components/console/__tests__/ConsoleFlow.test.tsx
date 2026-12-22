@@ -380,4 +380,19 @@ describe("ConsolePage operational workflows", () => {
     // 6 healthy trucks -> exactly 6 card-level HEALTHY badges (not 18).
     expect(screen.getAllByText(/^HEALTHY$/)).toHaveLength(6);
   });
+
+  it("U11: displays Evacuated · 0/8 and empty hatched slots after failed compartment is rescued", async () => {
+    const user = userEvent.setup();
+    render(<ConsolePage />);
+
+    await user.click(screen.getByRole("button", { name: /Break TRK-03 Chilled/i }));
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
+
+    const compRow = screen.getByTestId("compartment-TRK-03-CHILLED");
+    expect(compRow).toHaveTextContent("Evacuated · 0/8");
+    expect(compRow).not.toHaveTextContent("FAILED");
+
+    const evacuatedSlots = compRow.querySelectorAll('[data-slot-state="failed-evacuated"]');
+    expect(evacuatedSlots).toHaveLength(8);
+  });
 });
