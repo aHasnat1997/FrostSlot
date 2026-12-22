@@ -70,23 +70,24 @@ Each compartment is a row of squares, one per pallet slot. Filled squares are re
 
 ```text
 +-----------------------------------------------------------------------------+
-| FrostSlot | Console  Shipments  System | status | Theme | [Reset] [+ Book]  |
+| FrostSlot | Console  Shipments  System | status | Live | Theme | [+ Book]   |
 +-----------------------------------------+-----------------------------------+
-| Utilization  | Free capacity | Incident | Demo tools                        |
-| 48 / 86      | 38 slots      | 38m left | [Flash surge] [Retry storm]       |
-| Chilled/Froz | healthy free  | TRK-03   | [Break truck] [Race] [Reset]      |
+| Utilization  | Free capacity | Integrity| Demo tools                        |
+| 48 / 86      | 38 slots      | 0/0/0    | [Flash surge] [Retry storm]       |
+| Chilled/Froz | healthy free  | verified | [Break TRK-03/04] [Race] [Reset]  |
 +-----------------------------------------+-----------------------------------+
-| Fleet (2x3 bento sub-grid)              | Incidents (2 rows)                |
+| Fleet (2x3 bento sub-grid)              | Incidents (2 rows, sticky actions)|
 | TRK-01  Departed (Rescue only) HEALTHY  | TRK-03 · CHILLED rescue plans     |
-|  Chilled ■■■■□□□□□□  4/10   Frozen 4/6  | (•) Fastest   [6->TRK-01][2->TRK-04]|
-| TRK-02..TRK-06 ...                      | ( ) Balanced  [4->TRK-01][4->TRK-04]|
-+-----------------------------------------+                                   |
-| Audit timeline                          | [Approve]                         |
-| Time | Actor | Action | Outcome         | [decision-result aria-live]       |
+|  Chilled ■■■■□□□□□□  4/10   Frozen 4/6  | [Ranked by: Gemini/Ollama/Rules]  |
+| TRK-02..TRK-06 ...                      | (•) Fastest   [6->TRK-01][2->TRK-04]|
+| (Evacuated · 0/8 when rescued empty)    | ( ) Balanced  [5->TRK-01][3->TRK-04]|
++-----------------------------------------+ [Approve] (sticky directly below) |
+| Audit timeline                          | [decision-result aria-live]       |
+| Time | Actor | Action | Outcome         |                                   |
 +-----------------------------------------+-----------------------------------+
 ```
 
-Booking opens in a right-side drawer (`New booking`).
+Booking opens in a right-side drawer (`New booking`) with **Deliver by** (`datetime-local`), Escape/backdrop close, Tab focus trap, and trigger focus return. On narrow mobile viewports (`390px`), the header compacts to 2 rows (brand + theme + New booking on row 1; nav + single unified status pill on row 2; secondary Socket.IO pill hidden below `sm`).
 
 ## User flows
 
@@ -99,12 +100,13 @@ Booking opens in a right-side drawer (`New booking`).
 
 | Component | Shows | States |
 |---|---|---|
-| Truck row / card | code, lane, departure, compartment strips | healthy, departed (rescue only), delayed, compartment failed |
-| Booking drawer | lane, zone, pallets, **Deliver by**, preview | idle, sending, booked, rejected, rate-limited, idempotent-replay, key-reused |
-| Plan card | moves, transfer done by, spare slots, explanation | ready, selected, partial-confirmation, stale, conflict, no-capacity, approved |
-| Shipments table | shipment ID, partner, zone, pallets, allocation, deliver by | `BOOKED`, `AT_RISK`, `RESCUE_APPROVED`, `RESCUED`, `STRANDED` |
-| Demo tools | expected, actual, pass or fail | idle, running, done, server-unreachable |
-| Audit entry | time, actor, action, outcome | approval, override, conflict, stale, override-blocked |
+| Truck row / card | code, lane, departure, compartment strips | healthy (single card-level badge), departed (rescue only), compartment failed, evacuated (`Evacuated · 0/N` with empty dashed hatched slots) |
+| Booking drawer | lane, zone, pallets, **Deliver by** (`datetime-local`), preview | idle, sending, booked (`on TRK-06` / `split TRK-01 ×6, TRK-04 ×2`), rejected, rate-limited, idempotent-replay, key-reused; Escape/backdrop/focus-trap a11y |
+| Plan card | moves, transfer done by, spare slots, AI advisor chip, explanation | ready, selected, partial-confirmation, stale, conflict, no-capacity, approved; sticky action bar directly beneath plans |
+| Shipments table | shipment ID, partner, zone, pallets, allocation, **Deliver by** (date + time) | `BOOKED`, `AT_RISK`, `RESCUE_APPROVED`, `RESCUED`, `STRANDED` |
+| Demo tools | expected, wrapped actual proof text, status badge (`Ready`/`Pass`/`Action needed`/`Error`/`Outage`) | idle, running, done, error banner, server-unreachable |
+| Audit entry | time, actor, action, outcome | booking, incident opened, plans generated, approval, override, conflict, stale, override-blocked, aggregated replay batch (`Idempotent replays ×N`) |
+| Integrity KPI tile | live PostgreSQL checks from `GET /api/console/invariants` | `Oversold 0 · Duplicate bookings 0 · Audit gaps 0` |
 
 ## Messages
 
@@ -125,11 +127,11 @@ Booking opens in a right-side drawer (`New booking`).
 
 | Scenario | Expected |
 |---|---|
-| Flash surge | Booked equals free slots, 0 oversold |
-| Retry storm | 20 requests, 1 shipment |
-| Break truck | Incident and plans within 60 s |
-| Race (Competing approval) | 1 approved, 1 conflict |
-| Reset | Restores initial seed and clears demo state |
+| Flash surge | `200` concurrent requests across `PARTNER-A..E`; result card shows `201`, `409`, `0` `5xx`, `0` oversold, `p95 ms`, and final lane/fleet reserved totals |
+| Retry storm | `10` identical requests → `1` shipment (`SHP-xxxx`), `9` replays, `0` double-booked + 1 aggregated audit row |
+| Break truck | Incident and plans within 60 s (`Spoils at HH:MM · N min left`); explicit error banner if planning times out or fails |
+| Race (Competing approval) | 1 approved, 1 conflict (requires open incident with 2+ plans; warns with `Action needed` otherwise) |
+| Reset | Restores initial seed and clears demo state (single button inside Demo tools, not duplicated in header) |
 
 "Race" sends two decisions at once. Compute results from server responses; never hard-code them.
 
@@ -178,5 +180,6 @@ Deterministic planner -> LLM (Gemini / Ollama, reorder + explain) -> Zod + permu
 ## For maintainers
 - Put color and type values in Tailwind theme tokens, not in components.
 - One component per row in the table above, built on shadcn/ui.
-- Server data comes from tRPC with 2 s polling; Zustand holds only UI state such as the open drawer.
+- Server data comes from REST (`/api/*`) + Socket.IO real-time push (`@socket.io/redis-adapter`, zero HTTP polling); Zustand holds UI state and live snapshot hydration.
+- System Health (`/system`) reads the exact same `frostslot:worker:heartbeat` service entry as the top header pill so status indicators never disagree.
 - Add a new scenario as one entry in a single scenario list.

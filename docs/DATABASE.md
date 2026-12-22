@@ -311,6 +311,7 @@ CREATE TABLE rescue_plan (
   rank            smallint NOT NULL CHECK (rank BETWEEN 1 AND 3),
   strategy        text     NOT NULL,                    -- FASTEST, BALANCED, PARTIAL
   advisor         text     NOT NULL DEFAULT 'RULES',    -- RULES or LLM
+  advisor_model   text,                                 -- e.g. 'gemini/gemini-3.8-flash' or 'ollama/qwen2.5:1.5b'
   pallets_total   smallint NOT NULL,
   pallets_placed  smallint NOT NULL,
   pallets_stranded smallint GENERATED ALWAYS AS (pallets_total - pallets_placed) STORED,
@@ -368,7 +369,10 @@ CREATE TRIGGER trg_audit_immutable
 -- Transactional outbox
 CREATE TABLE outbox (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  topic        text  NOT NULL,                          -- 'alert-processing'
+  topic        text  NOT NULL,                          -- 'alert-processing' | 'rescue-planning'
+  status       text  NOT NULL DEFAULT 'PENDING',        -- 'PENDING' | 'PUBLISHING' | 'PUBLISHED'
+  claimed_by   text,
+  claimed_at   timestamptz,
   payload      jsonb NOT NULL,
   created_at   timestamptz NOT NULL,
   published_at timestamptz
@@ -409,7 +413,9 @@ Add `shipment (status, deliver_by)` and the allocation partial index in the firs
 
 ## 6. Critical transactions
 
-Isolation level: **READ COMMITTED** with explicit row locks. SERIALIZABLE would add retries without adding safety here.
+> **Runtime note:** While the conceptual SQL transactions below illustrate the locking invariants, all runtime data access in `apps/server/src` uses **Prisma 7** (`@prisma/adapter-pg`) with zero raw SQL — optimistic CAS (`updateMany` with `version` and `reserved <= capacity - n` in ascending `BigInt(id)` order), `P2002` conflict handling, and `outbox` `PUBLISHING` CAS claims. See `docs/DESIGN.md` ("Prisma concurrency & CAS patterns") for exact mappings.
+
+Isolation level: **READ COMMITTED**. SERIALIZABLE would add retries without adding safety here.
 
 ### 6.1 Booking (all or nothing)
 
@@ -575,7 +581,7 @@ flowchart LR
 | **Hot rows** | One row per trip and zone. Contention only exists between bookings for the same trip and zone, and a lane has many trips, so spread is natural. Measure before optimizing. |
 | **Hotter than one row** | Two escape hatches, in order: (a) split the counter into N sub-counters per compartment and lock one at random; (b) slot-level inventory, one row per pallet slot, claimed with `FOR UPDATE SKIP LOCKED`. Option (b) avoids waiting but can reject falsely while others hold rows, so keep it as a later step. |
 | **Connections** | PgBouncer in transaction mode in front of Postgres. Keep one interactive transaction per booking, and cap concurrent bookings in the API (a bounded semaphore) so the pool never becomes the queue. With Prisma, set `pgbouncer=true` and test interactive transactions. |
-| **Reads** | The console polls fleet state every 2 s. Serve it from a read replica or a 1 to 2 s Redis cache. Never route booking validation to a replica, because replicas lag. |
+| **Reads** | The console receives coalesced fleet snapshots over Socket.IO (`@socket.io/redis-adapter`, zero HTTP polling) and reads `/api/console/invariants` directly from PostgreSQL. Never route booking validation to a replica, because replicas lag. |
 | **Sharding** | Shard by `lane_id` (or region) when one primary is not enough. No transaction spans lanes, so this needs no application redesign. This is why `lane_id` is on every capacity table. |
 | **Partitioning** | `audit_event` monthly now. If alert volume grows, partition `alert` monthly too. Keep partitions in a retention policy and drop or archive old ones. |
 | **Cleanup** | Delete expired `idempotency_key` rows in small batches (`WHERE expires_at < now() LIMIT 1000`). Delete published `outbox` rows older than 7 days. Archive completed trips with their shipments and allocations. |
@@ -588,10 +594,11 @@ These are design choices to verify with the load test in `TEST-PLAN.md`, not mea
 
 | Key | Value | TTL |
 |---|---|---|
-| `rate:{partner}:{epochSecond}` | request count | 2 s |
-| `avail:{lane}:{zone}` | free slots (early reject only) | 2 s, deleted on any release |
-| `idem:{partner}:{key}` | stored response (fast replay) | 24 h |
-| BullMQ queues | alert-processing, rescue-planning, outbox-relay, dead-letter | Per job |
+| `rl:{partner}:{epochSec}` | per-partner fixed-window request count (`429 RATE_LIMITED` + `Retry-After`; browser token bucket removed) | 2 s |
+| `avail:{lane}:{zone}` | sold-out flag / free-slot cache (early reject only, never admits) | `AVAIL_CACHE_TTL_SEC`, deleted on any release |
+| `frostslot:worker:heartbeat` | live planner worker heartbeat (read by both header and `/system`) | short TTL, refreshed by worker |
+| `frostslot:realtime:events` | Redis Pub/Sub channel driving Socket.IO multi-replica broadcast | pub/sub (ephemeral) |
+| BullMQ queues | `alert-processing`, `rescue-planning`, `booking-processing`, `dead-letter` | Per job |
 
 `avail` may reject a booking early when it shows too few slots. It never admits one.
 
