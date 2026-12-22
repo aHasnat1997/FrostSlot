@@ -273,6 +273,21 @@ export interface FleetMetrics {
   failedCompartmentLabels: string[];
 }
 
+/** Structured metrics card rendered after running the 200-request flash surge (U8). */
+export interface FlashSurgeResult {
+  requests: number;
+  succeeded201: number;
+  rejected409: number;
+  rateLimited429: number;
+  errors5xx: number;
+  oversold: number;
+  p95Ms: number;
+  laneReserved: number;
+  laneCapacity: number;
+  fleetReserved: number;
+  fleetCapacity: number;
+}
+
 /** Health status for one backend infrastructure service (FR-UI-04). */
 export interface ServiceHealth {
   /** Service identifier (`api`, `worker`, `postgres`, `redis`). */

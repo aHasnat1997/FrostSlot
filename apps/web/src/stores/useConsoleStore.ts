@@ -28,6 +28,7 @@ import type {
   BookingRequest,
   DecisionOutcome,
   FailedJob,
+  FlashSurgeResult,
   Incident,
   QueueMetrics,
   ServiceHealth,
@@ -63,6 +64,7 @@ export interface ConsoleStoreState {
   realtimeConnected: boolean;
   lastDemoSummary: string | null;
   lastDemoStatus: "idle" | "pass" | "warning" | "error";
+  flashSurgeResult: FlashSurgeResult | null;
   demoError: { title: string; message: string } | null;
   resetNotice: string | null;
   isLoading: boolean;
@@ -89,6 +91,7 @@ export interface ConsoleStoreState {
   triggerStalePlan: () => void;
   triggerNoCapacity: () => void;
   toggleServerUnreachable: () => void;
+  dismissFlashSurgeResult: () => void;
   retryFailedJob: (jobId: string) => void;
   resetDemo: () => void;
 }
@@ -134,6 +137,7 @@ function createBaseState(startupDate = new Date()) {
     realtimeConnected: false,
     lastDemoSummary: null,
     lastDemoStatus: "idle" as "idle" | "pass" | "warning" | "error",
+    flashSurgeResult: null as FlashSurgeResult | null,
     demoError: null as { title: string; message: string } | null,
     resetNotice: null,
     isLoading: false,
@@ -208,6 +212,36 @@ function applyRescueApproval(
       message: `${plan.strategyLabel} approved for ${incident.truckId} ${incident.zone} (v${updatedIncident.version}).`,
     },
   };
+}
+
+function computeSurgeTotals(trucks: Truck[]) {
+  let oversold = 0;
+  let fleetReserved = 0;
+  let fleetCapacity = 0;
+  for (const t of trucks) {
+    for (const c of t.compartments) {
+      fleetReserved += c.reservedPallets;
+      fleetCapacity += c.capacityPallets;
+      if (c.reservedPallets > c.capacityPallets) oversold += 1;
+    }
+  }
+  const laneComp = trucks
+    .find((t) => t.id === "TRK-06")
+    ?.compartments.find((c) => c.zone === "CHILLED");
+  return {
+    oversold,
+    fleetReserved,
+    fleetCapacity,
+    laneReserved: laneComp?.reservedPallets ?? 0,
+    laneCapacity: laneComp?.capacityPallets ?? 0,
+  };
+}
+
+function computeP95(durationsMs: number[]): number {
+  if (durationsMs.length === 0) return 0;
+  const sorted = [...durationsMs].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+  return Math.round(sorted[idx] ?? 0);
 }
 
 const isMockTestMode = (): boolean => import.meta.env.MODE === "test";
@@ -835,9 +869,11 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
   },
 
   runFlashSurge: () => {
+    const requestCount = 200;
+
     if (!isMockTestMode()) {
       if (get().simulatedOutage) {
-        set({ demoError: DEMO_OUTAGE_ERROR });
+        set({ demoError: DEMO_OUTAGE_ERROR, lastDemoStatus: "error" });
         return;
       }
       void (async () => {
@@ -845,40 +881,67 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
           const partners = ["PARTNER-A", "PARTNER-B", "PARTNER-C", "PARTNER-D", "PARTNER-E"];
           const deadline = addMinutesIso(new Date(), 720);
           const batchTs = Date.now();
+          const durations: number[] = [];
           const outcomes = await Promise.all(
-            Array.from({ length: 15 }, (_, idx) =>
-              postBookingApi(
-                {
-                  partnerId: partners[idx % partners.length]!,
-                  idempotencyKey: `surge-${batchTs}-${idx}`,
-                  originHub: "Dhaka",
-                  destinationHub: "Chattogram",
-                  zone: "CHILLED",
-                  pallets: 1,
-                  spoilageDeadline: deadline,
-                },
-                { clientIdOverride: `demo-surge-${batchTs}-${idx}` },
-              ),
-            ),
+            Array.from({ length: requestCount }, async (_, idx) => {
+              const started = performance.now();
+              try {
+                const outcome = await postBookingApi(
+                  {
+                    partnerId: partners[idx % partners.length]!,
+                    idempotencyKey: `surge-${batchTs}-${idx}`,
+                    originHub: "Dhaka",
+                    destinationHub: "Chattogram",
+                    zone: "CHILLED",
+                    pallets: 1,
+                    spoilageDeadline: deadline,
+                  },
+                  { clientIdOverride: `demo-surge-${batchTs}-${idx}` },
+                );
+                durations.push(performance.now() - started);
+                return outcome;
+              } catch {
+                durations.push(performance.now() - started);
+                return {
+                  kind: "REJECTED" as const,
+                  httpStatus: 500,
+                  message: "500 Network or server error",
+                };
+              }
+            }),
           );
-          const succeeded = outcomes.filter((o) => o.kind === "BOOKED").length;
-          const rejected = outcomes.filter((o) => o.httpStatus === 409).length;
-          const msg = `Flash Surge: ${succeeded} bookings succeeded (201), ${rejected} rejected (409 INSUFFICIENT_CAPACITY).`;
+          await get().refreshSnapshot();
+          const totals = computeSurgeTotals(get().trucks);
+          const succeeded201 = outcomes.filter((o) => o.kind === "BOOKED").length;
+          const rejected409 = outcomes.filter((o) => o.httpStatus === 409).length;
+          const rateLimited429 = outcomes.filter((o) => o.httpStatus === 429).length;
+          const errors5xx = outcomes.filter((o) => o.httpStatus >= 500).length;
+          const p95Ms = computeP95(durations);
+          const msg = `Flash Surge: ${succeeded201} bookings succeeded (201), ${rejected409} rejected (409 INSUFFICIENT_CAPACITY), ${errors5xx} errors (5xx), ${totals.oversold} oversold, p95 ${p95Ms} ms.`;
           set({
             demoError: null,
             lastDemoSummary: msg,
-            lastDemoStatus: "pass",
+            lastDemoStatus: errors5xx === 0 && totals.oversold === 0 ? "pass" : "error",
             resetNotice: null,
+            flashSurgeResult: {
+              requests: requestCount,
+              succeeded201,
+              rejected409,
+              rateLimited429,
+              errors5xx,
+              p95Ms,
+              ...totals,
+            },
             bookingOutcome: {
-              kind: succeeded > 0 ? "BOOKED" : "REJECTED",
-              httpStatus: succeeded > 0 ? 201 : 409,
+              kind: succeeded201 > 0 ? "BOOKED" : "REJECTED",
+              httpStatus: succeeded201 > 0 ? 201 : 409,
               title: "Flash surge complete",
               message: msg,
             },
           });
-          await get().refreshSnapshot();
         } catch (err) {
           set({
+            lastDemoStatus: "error",
             demoError: {
               title: "Flash surge failed",
               message: extractErrorMessage(err, "Unable to reach booking API during flash surge."),
@@ -889,41 +952,60 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       return;
     }
 
-    const state = get();
     const deadline = addMinutesIso(new Date(), 500);
-    let succeeded = 0;
-    let rejected = 0;
+    const durations: number[] = [];
+    let succeeded201 = 0;
+    let rejected409 = 0;
+    let rateLimited429 = 0;
+    let errors5xx = 0;
+    const batchTs = Date.now();
 
-    for (let i = 1; i <= 15; i += 1) {
+    for (let i = 0; i < requestCount; i += 1) {
+      const started = performance.now();
       const res = get().submitBooking({
-        partnerId: `SURGE-PARTNER-${i}`,
-        idempotencyKey: `surge-${Date.now()}-${i}`,
+        partnerId: `SURGE-PARTNER-${(i % 10) + 1}`,
+        idempotencyKey: `surge-${batchTs}-${i}`,
         originHub: "Dhaka",
         destinationHub: "Chattogram",
         zone: "CHILLED",
         pallets: 1,
         spoilageDeadline: deadline,
       }) as BookingOutcome;
-      if (res.kind === "BOOKED") succeeded += 1;
-      else rejected += 1;
+      durations.push(performance.now() - started);
+      if (res.kind === "BOOKED") succeeded201 += 1;
+      else if (res.httpStatus === 409) rejected409 += 1;
+      else if (res.httpStatus === 429) rateLimited429 += 1;
+      else if (res.httpStatus >= 500) errors5xx += 1;
     }
 
+    const totals = computeSurgeTotals(get().trucks);
+    const p95Ms = computeP95(durations);
+    const msg = `Flash Surge: ${succeeded201} bookings succeeded (201), ${rejected409} rejected (409 INSUFFICIENT_CAPACITY), ${errors5xx} errors (5xx), ${totals.oversold} oversold, p95 ${p95Ms} ms.`;
     const audit = makeAudit(
       "DEMO_FLASH_SURGE",
       "demo-tools",
-      `Flash surge finished: ${succeeded} booked (201), ${rejected} rejected (409). Zero oversells.`,
+      `Flash surge finished: ${succeeded201} booked (201), ${rejected409} rejected (409). Zero oversells.`,
     );
     set({
       auditEvents: [audit, ...get().auditEvents],
+      lastDemoSummary: msg,
       lastDemoStatus: "pass",
+      flashSurgeResult: {
+        requests: requestCount,
+        succeeded201,
+        rejected409,
+        rateLimited429,
+        errors5xx,
+        p95Ms,
+        ...totals,
+      },
       bookingOutcome: {
-        kind: succeeded > 0 ? "BOOKED" : "REJECTED",
-        httpStatus: succeeded > 0 ? 201 : 409,
+        kind: succeeded201 > 0 ? "BOOKED" : "REJECTED",
+        httpStatus: succeeded201 > 0 ? 201 : 409,
         title: "Flash surge complete",
-        message: `Flash Surge: ${succeeded} bookings succeeded (201), ${rejected} rejected (409 INSUFFICIENT_CAPACITY).`,
+        message: msg,
       },
     });
-    void state;
   },
 
   runRetryStorm: () => {
@@ -1226,6 +1308,8 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
     }
   },
 
+  dismissFlashSurgeResult: () => set({ flashSurgeResult: null }),
+
   retryFailedJob: (jobId) => {
     if (!isMockTestMode()) {
       if (get().simulatedOutage) {
@@ -1280,6 +1364,7 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
             serverUnreachable: false,
             lastDemoSummary: null,
             lastDemoStatus: "idle",
+            flashSurgeResult: null,
           });
           await get().refreshSnapshot();
         } catch (err) {

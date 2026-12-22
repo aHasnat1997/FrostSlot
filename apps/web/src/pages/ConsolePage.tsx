@@ -12,6 +12,7 @@ import { RefreshCw, Snowflake, Thermometer } from "lucide-react";
 import { AuditTrailPanel } from "@/components/console/AuditTrailPanel";
 import { BookingDrawer } from "@/components/console/BookingDrawer";
 import { DemoToolsBar } from "@/components/console/DemoToolsBar";
+import { FlashSurgeResultCard } from "@/components/console/FlashSurgeResultCard";
 import { FleetKpiRow } from "@/components/console/FleetKpiRow";
 import { IncidentRescuePanel } from "@/components/console/IncidentRescuePanel";
 import { PartialRescueConfirmDialog } from "@/components/console/PartialRescueConfirmDialog";
@@ -40,7 +41,9 @@ export function ConsolePage() {
     serverUnreachable,
     lastDemoSummary,
     lastDemoStatus,
+    flashSurgeResult,
     isLoading,
+    dismissFlashSurgeResult,
     closeBookingDrawer,
     submitBooking,
     selectPlan,
@@ -125,6 +128,10 @@ export function ConsolePage() {
             testId="demo-reset-banner"
           />
         </div>
+      ) : null}
+
+      {flashSurgeResult && !bookingDrawerOpen ? (
+        <FlashSurgeResultCard result={flashSurgeResult} onDismiss={dismissFlashSurgeResult} />
       ) : null}
 
       {bookingOutcome && !bookingDrawerOpen ? (

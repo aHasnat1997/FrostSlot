@@ -355,4 +355,22 @@ describe("ConsolePage operational workflows", () => {
     expect(replayRows).toHaveLength(1);
     expect(replayRows[0]!.summary).toMatch(/^Idempotent replays ×9 for key bk-retry-\d+\.$/);
   });
+
+  it("U8: runs 200-request flash surge and renders structured result card", async () => {
+    const user = userEvent.setup();
+    render(<ConsolePage />);
+
+    await user.click(screen.getByRole("button", { name: /Flash surge/i }));
+
+    const card = screen.getByTestId("flash-surge-result");
+    expect(card).toHaveAttribute("role", "status");
+    expect(card).toHaveTextContent("200");
+    expect(card).toHaveTextContent("5");
+    expect(card).toHaveTextContent("195");
+    expect(card).toHaveTextContent(/5xx/i);
+    expect(card).toHaveTextContent(/Oversold/i);
+    expect(card).toHaveTextContent(/p95/i);
+    expect(card).toHaveTextContent("8 / 8");
+    expect(card).toHaveTextContent("53 / 86");
+  });
 });
