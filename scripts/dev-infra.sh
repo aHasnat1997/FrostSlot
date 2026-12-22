@@ -11,8 +11,13 @@ if [ ! -f packages/db/.env ]; then
   cp packages/db/.env.example packages/db/.env
 fi
 
-docker compose -f compose.test.yml up -d --wait
+if grep -q "frostslot_test\|:5433" apps/server/.env packages/db/.env 2>/dev/null; then
+  echo "WARN: apps/server/.env or packages/db/.env still references frostslot_test (:5433)."
+  echo "      Update them to frostslot_dev (:5434) and Redis (:6381) to isolate dev from QA tests."
+fi
 
-export DATABASE_URL="${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5433/frostslot_test}"
+docker compose -f compose.dev.yml up -d --wait
+
+export DATABASE_URL="${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5434/frostslot_dev}"
 bun --bun ./packages/db/node_modules/.bin/prisma migrate deploy --config ./packages/db/prisma.config.ts
 bun run ./packages/db/src/seed.ts

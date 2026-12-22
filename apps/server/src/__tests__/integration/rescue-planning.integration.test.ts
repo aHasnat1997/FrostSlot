@@ -25,7 +25,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import type { PlanAdvisor } from "@FrostSlot/domain";
 import Redis from "ioredis";
-import { REALTIME_CHANNEL } from "../../common/redis.service";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..", "..");
 const PERF_REPORT_PATH = path.join(REPO_ROOT, "packages", "qa", "reports", "perf.json");
@@ -406,6 +405,7 @@ describe("Rescue planning pipeline & performance (FR-PLN-01..05, NFR-PERF-03)", 
   it("TC-AI-RERANK-01 [F1]: publishes RULES plans immediately, then reranks via background AI CAS transaction and emits plans:reranked", async () => {
     await loadDemoSeed(pool);
 
+    const { REALTIME_CHANNEL } = await import("../../common/redis.service");
     const receivedEvents: Array<{ type: string; payload?: Record<string, unknown> }> = [];
     const sub = new Redis(TEST_REDIS_URL, { maxRetriesPerRequest: 1 });
     await sub.subscribe(REALTIME_CHANNEL);

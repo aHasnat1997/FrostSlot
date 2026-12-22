@@ -112,7 +112,7 @@ bun run dev:infra
 bun run dev
 ```
 
-`bun run dev:infra` copies `.env.example` files if missing, starts PostgreSQL (`5433`) and Redis (`6380`) via `compose.test.yml`, runs Prisma migrations, and seeds the demo fleet. `bun run dev` starts `web` (`5173`), `server` (`5050`), and the planner `worker` together. `bun install` works cleanly even before any `.env` exists because `prisma generate` falls back to a placeholder URL when `DATABASE_URL` is unset.
+`bun run dev:infra` copies `.env.example` files if missing, starts isolated dev PostgreSQL (`5434`, database `frostslot_dev`) and Redis (`6381`) via `compose.dev.yml`, runs Prisma migrations, and seeds the demo fleet (separate from QA's `compose.test.yml` on `5433` / `frostslot_test` and `6380`, so `bun run qa:integration` can run safely while `bun run dev` is running). `bun run dev` starts `web` (`5173`), `server` (`5050`), and the planner `worker` together. `bun install` works cleanly even before any `.env` exists because `prisma generate` falls back to a placeholder URL when `DATABASE_URL` is unset.
 
 ### QA & Test Suites
 

@@ -33,6 +33,7 @@
     "dev:server": "nx run server --target=dev",
     "dev:worker": "nx run server --target=dev:worker",
     "dev:infra": "bash scripts/dev-infra.sh",
+    "dev:infra:down": "docker compose -f compose.dev.yml down",
     "db:push": "nx run @FrostSlot/db --target=db:push",
     "db:studio": "nx run @FrostSlot/db --target=db:studio",
     "db:generate": "nx run @FrostSlot/db --target=db:generate",
