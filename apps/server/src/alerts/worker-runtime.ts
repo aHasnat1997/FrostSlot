@@ -1,5 +1,5 @@
 import { createDbPool, createPrismaClient, type Pool, type PrismaClient } from "@FrostSlot/db";
-import type { PlanAdvisor } from "@FrostSlot/domain";
+import { LocalDeterministicAdvisor, type PlanAdvisor } from "@FrostSlot/domain";
 import { env } from "@FrostSlot/env/server";
 import { Queue, Worker } from "bullmq";
 import Redis from "ioredis";
@@ -13,7 +13,9 @@ import { type AlertJobPayload, processAlertJob } from "./alert-processor.service
 import { OutboxRelay } from "./outbox-relay.service";
 import {
   processRescuePlanningJob,
+  processRescueRerankJob,
   type RescuePlanningJobPayload,
+  type RescueRerankJobPayload,
 } from "../rescue/rescue-planner.service";
 
 export interface WorkerRuntimeOptions {
@@ -24,6 +26,7 @@ export interface WorkerRuntimeOptions {
   backoffMs?: number;
   advisor?: PlanAdvisor;
   advisorTimeoutMs?: number;
+  advisorBackgroundTimeoutMs?: number;
 }
 
 /**
@@ -40,18 +43,22 @@ export class FrostSlotWorkerRuntime {
   private readonly redisUrl: string;
   private readonly advisor?: PlanAdvisor;
   private readonly advisorTimeoutMs?: number;
+  private readonly advisorBackgroundTimeoutMs: number;
 
   private redisQueueConn: Redis | null = null;
   private redisWorkerConn: Redis | null = null;
   private redisRescueWorkerConn: Redis | null = null;
+  private redisRerankWorkerConn: Redis | null = null;
   private redisBookingWorkerConn: Redis | null = null;
   private redisCacheConn: Redis | null = null;
   private alertQueue: Queue | null = null;
   private rescueQueue: Queue | null = null;
+  private rerankQueue: Queue | null = null;
   private bookingQueue: Queue | null = null;
   private dlq: Queue | null = null;
   private alertWorker: Worker<AlertJobPayload> | null = null;
   private rescueWorker: Worker<RescuePlanningJobPayload> | null = null;
+  private rerankWorker: Worker<RescueRerankJobPayload> | null = null;
   private bookingWorker: Worker<AsyncBookingJobPayload> | null = null;
   private relay: OutboxRelay | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -69,6 +76,7 @@ export class FrostSlotWorkerRuntime {
     this.backoffMs = options.backoffMs ?? 100;
     this.advisor = options.advisor;
     this.advisorTimeoutMs = options.advisorTimeoutMs;
+    this.advisorBackgroundTimeoutMs = options.advisorBackgroundTimeoutMs ?? env.AI_BACKGROUND_TIMEOUT_MS;
   }
 
   async start(): Promise<void> {
@@ -81,6 +89,8 @@ export class FrostSlotWorkerRuntime {
     this.redisWorkerConn.on("error", () => {});
     this.redisRescueWorkerConn = new Redis(this.redisUrl, { maxRetriesPerRequest: null, connectTimeout: 1_000 });
     this.redisRescueWorkerConn.on("error", () => {});
+    this.redisRerankWorkerConn = new Redis(this.redisUrl, { maxRetriesPerRequest: null, connectTimeout: 1_000 });
+    this.redisRerankWorkerConn.on("error", () => {});
     this.redisBookingWorkerConn = new Redis(this.redisUrl, { maxRetriesPerRequest: null, connectTimeout: 1_000 });
     this.redisBookingWorkerConn.on("error", () => {});
     this.redisCacheConn = new Redis(this.redisUrl, {
@@ -93,6 +103,7 @@ export class FrostSlotWorkerRuntime {
 
     this.alertQueue = new Queue("alert-processing", { connection: this.redisQueueConn });
     this.rescueQueue = new Queue("rescue-planning", { connection: this.redisQueueConn });
+    this.rerankQueue = new Queue("plan-rerank", { connection: this.redisQueueConn });
     this.bookingQueue = new Queue("booking-processing", { connection: this.redisQueueConn });
     this.dlq = new Queue("dead-letter", { connection: this.redisQueueConn });
 
@@ -197,6 +208,29 @@ export class FrostSlotWorkerRuntime {
           type: "rescue:planned",
           payload: { incidentId: job.data.incidentId, ...res },
         });
+        if (
+          res.status === "AWAITING_APPROVAL" &&
+          res.generation !== undefined &&
+          res.incidentVersion !== undefined &&
+          this.advisor &&
+          this.advisor !== LocalDeterministicAdvisor &&
+          this.rerankQueue
+        ) {
+          await this.rerankQueue.add(
+            "rerank-plans",
+            {
+              incidentId: job.data.incidentId,
+              generation: res.generation,
+              expectedVersion: res.incidentVersion,
+            },
+            {
+              jobId: `rerank-${job.data.incidentId}-${res.generation}-v${res.incidentVersion}`,
+              attempts: 1,
+              removeOnComplete: 500,
+              removeOnFail: 200,
+            },
+          );
+        }
         return res;
       },
       { connection: this.redisRescueWorkerConn, concurrency: 5 },
@@ -205,6 +239,36 @@ export class FrostSlotWorkerRuntime {
     this.rescueWorker.on("failed", async (job, err) => {
       await recordDeadLetter("rescue-planning", job, err);
     });
+
+    this.rerankWorker = new Worker<RescueRerankJobPayload>(
+      "plan-rerank",
+      async (job) => {
+        if (!this.advisor || this.advisor === LocalDeterministicAdvisor) {
+          return { status: "DISCARDED_FALLBACK" };
+        }
+        const res = await processRescueRerankJob(job.data, {
+          prisma: this.prisma,
+          clock: this.clock,
+          advisor: this.advisor,
+          timeoutMs: this.advisorBackgroundTimeoutMs,
+        });
+        if (res.status === "RERANKED") {
+          console.log(`AI rerank applied for incident #${job.data.incidentId}: ${res.advisorModel ?? res.advisor}`);
+          await publishEvent({
+            type: "plans:reranked",
+            payload: {
+              incidentId: job.data.incidentId,
+              generation: job.data.generation,
+              advisor: res.advisor,
+              advisorModel: res.advisorModel ?? null,
+            },
+          });
+        }
+        return res;
+      },
+      { connection: this.redisRerankWorkerConn, concurrency: 1 },
+    );
+    this.rerankWorker.on("error", () => {});
 
     this.bookingWorker = new Worker<AsyncBookingJobPayload>(
       "booking-processing",
@@ -282,15 +346,18 @@ export class FrostSlotWorkerRuntime {
     }
 
     await this.bookingWorker?.close().catch(() => {});
+    await this.rerankWorker?.close().catch(() => {});
     await this.rescueWorker?.close().catch(() => {});
     await this.alertWorker?.close().catch(() => {});
     this.advisor?.dispose?.();
     await this.bookingQueue?.close().catch(() => {});
+    await this.rerankQueue?.close().catch(() => {});
     await this.alertQueue?.close().catch(() => {});
     await this.rescueQueue?.close().catch(() => {});
     await this.dlq?.close().catch(() => {});
 
     this.redisBookingWorkerConn?.disconnect();
+    this.redisRerankWorkerConn?.disconnect();
     this.redisRescueWorkerConn?.disconnect();
     this.redisWorkerConn?.disconnect();
     this.redisQueueConn?.disconnect();

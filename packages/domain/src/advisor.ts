@@ -36,6 +36,7 @@ export interface PlanAdvisor {
     spoilageDeadline: Date;
     signal?: AbortSignal;
   }): Promise<unknown>;
+  warmup?(): Promise<void>;
   dispose?(): void;
 }
 

@@ -17,10 +17,12 @@ async function startWorker() {
     backoffMs: env.WORKER_BACKOFF_MS,
     advisor,
     advisorTimeoutMs: env.AI_TIMEOUT_MS,
+    advisorBackgroundTimeoutMs: env.AI_BACKGROUND_TIMEOUT_MS,
   });
 
   await runtime.start();
   console.log("FrostSlot worker connected to PostgreSQL and Redis.");
+  void advisor.warmup?.();
 
   const shutdown = async () => {
     await runtime.stop();

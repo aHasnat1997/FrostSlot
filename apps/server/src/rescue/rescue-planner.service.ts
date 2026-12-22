@@ -3,9 +3,10 @@ import {
   applyAdvisorSafely,
   type AtRiskAllocation,
   generateRescuePlans,
-  LocalDeterministicAdvisor,
   type PlanAdvisor,
   type RescueCandidate,
+  type RescuePlanDraft,
+  type RescueStrategy,
 } from "@FrostSlot/domain";
 
 export interface RescuePlanningJobPayload {
@@ -15,11 +16,24 @@ export interface RescuePlanningJobPayload {
   spoilageDeadline: string;
 }
 
+export interface RescueRerankJobPayload {
+  incidentId: string;
+  generation: number;
+  expectedVersion: number;
+}
+
 export interface ProcessRescuePlanningOptions {
   prisma: PrismaClient;
   clock: () => Date;
   advisor?: PlanAdvisor;
   advisorTimeoutMs?: number;
+}
+
+export interface ProcessRescueRerankOptions {
+  prisma: PrismaClient;
+  clock: () => Date;
+  advisor: PlanAdvisor;
+  timeoutMs?: number;
 }
 
 function computeTransferMinutes(
@@ -41,7 +55,12 @@ function computeTransferMinutes(
 export async function processRescuePlanningJob(
   payload: RescuePlanningJobPayload,
   options: ProcessRescuePlanningOptions,
-): Promise<{ status: "AWAITING_APPROVAL" | "NO_CAPACITY" | "SKIPPED"; planCount: number }> {
+): Promise<{
+  status: "AWAITING_APPROVAL" | "NO_CAPACITY" | "SKIPPED";
+  planCount: number;
+  generation?: number;
+  incidentVersion?: number;
+}> {
   const incidentId = BigInt(payload.incidentId);
   const now = options.clock();
 
@@ -128,15 +147,9 @@ export async function processRescuePlanningJob(
     candidates: domainCandidates,
   });
 
-  const rankedPlans =
-    planOutput.status === "PLANS_READY"
-      ? await applyAdvisorSafely({
-          plans: planOutput.plans,
-          advisor: options.advisor ?? LocalDeterministicAdvisor,
-          timeoutMs: options.advisorTimeoutMs ?? 1_500,
-          spoilageDeadline,
-        })
-      : [];
+  // Stage 1 (F1): always publish deterministic RULES plans immediately so
+  // dispatchers never wait on LLM latency; AI reranking runs asynchronously.
+  const rankedPlans = planOutput.status === "PLANS_READY" ? planOutput.plans : [];
 
   return options.prisma.$transaction(async (tx) => {
     const cas = await tx.incident.updateMany({
@@ -241,6 +254,169 @@ export async function processRescuePlanningJob(
       },
     });
 
-    return { status: "AWAITING_APPROVAL", planCount: rankedPlans.length };
+    return {
+      status: "AWAITING_APPROVAL",
+      planCount: rankedPlans.length,
+      generation,
+      incidentVersion: updatedInc.version,
+    };
   });
+}
+
+/**
+ * Stage 2 (F1): asynchronously asks the AI advisor to rerank already-persisted
+ * RULES plans and applies the updated order, explanations, and advisor metadata
+ * in one CAS transaction only if the incident is still `AWAITING_APPROVAL` at
+ * the same `version`.
+ */
+export async function processRescueRerankJob(
+  payload: RescueRerankJobPayload,
+  options: ProcessRescueRerankOptions,
+): Promise<{
+  status: "RERANKED" | "DISCARDED_STALE" | "DISCARDED_FALLBACK";
+  advisor?: "LLM";
+  advisorModel?: string | null;
+  planCount?: number;
+}> {
+  const incidentId = BigInt(payload.incidentId);
+  const now = options.clock();
+
+  const incident = await options.prisma.incident.findUnique({
+    where: { id: incidentId },
+    select: { id: true, status: true, version: true, spoilage_deadline: true },
+  });
+  if (
+    !incident ||
+    incident.status !== "AWAITING_APPROVAL" ||
+    incident.version !== payload.expectedVersion
+  ) {
+    return { status: "DISCARDED_STALE" };
+  }
+
+  const planRows = await options.prisma.rescue_plan.findMany({
+    where: {
+      incident_id: incidentId,
+      generation: payload.generation,
+      status: "PROPOSED",
+    },
+    include: {
+      moves: {
+        include: {
+          from_allocation: { select: { shipment_id: true } },
+          to_compartment: {
+            include: { trip: { include: { truck: { select: { code: true } } } } },
+          },
+        },
+        orderBy: { id: "asc" },
+      },
+    },
+    orderBy: { rank: "asc" },
+  });
+
+  if (planRows.length === 0) {
+    return { status: "DISCARDED_STALE" };
+  }
+
+  const drafts: RescuePlanDraft[] = planRows.map((p) => {
+    const moves = p.moves.map((m) => ({
+      fromAllocationId: m.from_allocation_id.toString(),
+      shipmentId: m.from_allocation.shipment_id.toString(),
+      toCompartmentId: m.to_trip_compartment_id.toString(),
+      toTruckCode: m.to_compartment.trip.truck.code,
+      pallets: m.pallets,
+    }));
+    const trucksUsed = [...new Set(moves.map((m) => m.toTruckCode))];
+    return {
+      planKey: p.id.toString(),
+      strategy: p.strategy as RescueStrategy,
+      advisor: "RULES",
+      moves,
+      trucksUsed,
+      palletsTotal: p.pallets_total,
+      palletsPlaced: p.pallets_placed,
+      palletsStranded: p.pallets_stranded,
+      fullRescue: p.full_rescue,
+      doneBy: p.done_by,
+      spareSlots: p.spare_slots,
+      score: p.score !== null ? Number(p.score) : 0,
+      explanation: p.explanation,
+    };
+  });
+
+  const ranked = await applyAdvisorSafely({
+    plans: drafts,
+    advisor: options.advisor,
+    timeoutMs: options.timeoutMs ?? 30_000,
+    spoilageDeadline: incident.spoilage_deadline,
+  });
+
+  if (ranked.length !== drafts.length || ranked[0]?.advisor !== "LLM") {
+    return { status: "DISCARDED_FALLBACK" };
+  }
+
+  const advisorModel = ranked[0].advisorModel ?? null;
+
+  const committed = await options.prisma.$transaction(async (tx) => {
+    const cas = await tx.incident.updateMany({
+      where: {
+        id: incidentId,
+        status: "AWAITING_APPROVAL",
+        version: payload.expectedVersion,
+      },
+      data: {
+        audit_seq: { increment: 1 },
+      },
+    });
+    if (cas.count !== 1) {
+      return false;
+    }
+
+    const updatedInc = await tx.incident.findUniqueOrThrow({
+      where: { id: incidentId },
+      select: { audit_seq: true },
+    });
+
+    for (let i = 0; i < ranked.length; i++) {
+      const plan = ranked[i]!;
+      await tx.rescue_plan.update({
+        where: { id: BigInt(plan.planKey) },
+        data: {
+          rank: i + 1,
+          explanation: plan.explanation,
+          advisor: plan.advisor,
+          advisor_model: plan.advisorModel ?? null,
+        },
+      });
+    }
+
+    await tx.audit_event.create({
+      data: {
+        occurred_at: now,
+        incident_id: incidentId,
+        seq: updatedInc.audit_seq,
+        actor: "ai-advisor",
+        action: "PLANS_RERANKED",
+        outcome: "RERANKED",
+        details: {
+          generation: payload.generation,
+          planCount: ranked.length,
+          advisor: "LLM",
+          advisorModel,
+        },
+      },
+    });
+
+    return true;
+  });
+
+  if (!committed) {
+    return { status: "DISCARDED_STALE" };
+  }
+
+  return {
+    status: "RERANKED",
+    advisor: "LLM",
+    advisorModel,
+    planCount: ranked.length,
+  };
 }

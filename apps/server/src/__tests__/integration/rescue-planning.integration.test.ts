@@ -23,6 +23,10 @@ import {
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import type { PlanAdvisor } from "@FrostSlot/domain";
+import Redis from "ioredis";
+import { REALTIME_CHANNEL } from "../../common/redis.service";
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..", "..");
 const PERF_REPORT_PATH = path.join(REPO_ROOT, "packages", "qa", "reports", "perf.json");
 
@@ -95,7 +99,7 @@ describe("Rescue planning pipeline & performance (FR-PLN-01..05, NFR-PERF-03)", 
     await assertInvariants(pool);
   });
 
-  async function startWorker() {
+  async function startWorker(extra?: { advisor?: PlanAdvisor; advisorTimeoutMs?: number; advisorBackgroundTimeoutMs?: number }) {
     const { FrostSlotWorkerRuntime } = await import("../../alerts/worker-runtime");
     worker = new FrostSlotWorkerRuntime({
       databaseUrl: TEST_DATABASE_URL,
@@ -103,6 +107,7 @@ describe("Rescue planning pipeline & performance (FR-PLN-01..05, NFR-PERF-03)", 
       clock: () => new Date(),
       outboxPollMs: 40,
       backoffMs: 40,
+      ...extra,
     });
     await worker.start();
   }
@@ -396,5 +401,266 @@ describe("Rescue planning pipeline & performance (FR-PLN-01..05, NFR-PERF-03)", 
     console.log(`[TC-PLN-PERF-01] runs=50 p50Ms=${p50Ms}ms p95Ms=${p95Ms}ms maxMs=${maxMs}ms`);
     expect(maxMs).toBeLessThan(60_000);
     expect(p95Ms).toBeLessThan(5_000);
+  });
+
+  it("TC-AI-RERANK-01 [F1]: publishes RULES plans immediately, then reranks via background AI CAS transaction and emits plans:reranked", async () => {
+    await loadDemoSeed(pool);
+
+    const receivedEvents: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const sub = new Redis(TEST_REDIS_URL, { maxRetriesPerRequest: 1 });
+    await sub.subscribe(REALTIME_CHANNEL);
+    sub.on("message", (_ch, raw) => {
+      try {
+        receivedEvents.push(JSON.parse(raw) as { type: string; payload?: Record<string, unknown> });
+      } catch {
+        // ignore malformed
+      }
+    });
+
+    let releaseAi!: () => void;
+    let aiStarted!: () => void;
+    const aiStartedPromise = new Promise<void>((resolve) => { aiStarted = resolve; });
+    const aiGate = new Promise<void>((resolve) => { releaseAi = resolve; });
+
+    const fakeOllamaAdvisor: PlanAdvisor = {
+      kind: "LLM",
+      provider: "ollama",
+      modelName: "qwen2.5:1.5b",
+      async rank({ plans }) {
+        aiStarted();
+        await aiGate;
+        const reversed = [...plans].reverse();
+        return {
+          rankedPlanIds: reversed.map((p) => p.planKey),
+          explanations: reversed.map((p, idx) => ({
+            planKey: p.planKey,
+            explanation: `AI rank #${idx + 1} prioritizes ${p.strategy}.`,
+          })),
+        };
+      },
+    };
+
+    try {
+      await startWorker({ advisor: fakeOllamaAdvisor, advisorBackgroundTimeoutMs: 5_000 });
+
+      const alertRes = await fetch(`${baseUrl}/api/alerts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: "evt-f1-rerank-01",
+          truckId: "TRK-03",
+          zone: "CHILLED",
+          type: "COOLING_FAILURE",
+          holdMinutes: 38,
+          occurredAt: new Date().toISOString(),
+        }),
+      });
+      expect(alertRes.status).toBe(202);
+
+      // Plans MUST be published immediately as RULES while AI is still blocked.
+      const incident = await pollUntil(async () => {
+        const res = await pool.query<{ id: string; status: string }>(
+          `SELECT id::text AS id, status FROM incident WHERE status = 'AWAITING_APPROVAL' LIMIT 1`,
+        );
+        return res.rows[0] ?? null;
+      }, 3_000);
+
+      const initialPlans = await pool.query<{ id: string; rank: number; strategy: string; advisor: string; advisor_model: string | null }>(
+        `SELECT id::text AS id, rank, strategy, advisor, advisor_model
+         FROM rescue_plan WHERE incident_id = $1::bigint ORDER BY rank`,
+        [incident.id],
+      );
+      expect(initialPlans.rows.length).toBeGreaterThanOrEqual(2);
+      expect(initialPlans.rows[0]!.strategy).toBe("FASTEST");
+      expect(initialPlans.rows.every((p) => p.advisor === "RULES" && p.advisor_model === null)).toBe(true);
+
+      await aiStartedPromise;
+      releaseAi();
+
+      // Wait for background rerank to update rows in place and emit plans:reranked.
+      await pollUntil(async () => {
+        const res = await pool.query<{ advisor: string }>(
+          `SELECT advisor FROM rescue_plan WHERE incident_id = $1::bigint AND rank = 1`,
+          [incident.id],
+        );
+        return res.rows[0]?.advisor === "LLM" ? true : null;
+      }, 5_000);
+
+      const rerankedPlans = await pool.query<{
+        id: string;
+        rank: number;
+        strategy: string;
+        advisor: string;
+        advisor_model: string | null;
+        explanation: string;
+      }>(
+        `SELECT id::text AS id, rank, strategy, advisor, advisor_model, explanation
+         FROM rescue_plan WHERE incident_id = $1::bigint ORDER BY rank`,
+        [incident.id],
+      );
+      expect(rerankedPlans.rows[0]!.id).toBe(initialPlans.rows[initialPlans.rows.length - 1]!.id);
+      expect(rerankedPlans.rows[0]!.advisor).toBe("LLM");
+      expect(rerankedPlans.rows[0]!.advisor_model).toBe("ollama/qwen2.5:1.5b");
+      expect(rerankedPlans.rows[0]!.explanation).toContain("AI rank #1");
+
+      const auditRes = await pool.query<{ action: string }>(
+        `SELECT action FROM audit_event WHERE incident_id = $1::bigint ORDER BY seq`,
+        [incident.id],
+      );
+      expect(auditRes.rows.some((r) => r.action === "PLANS_RERANKED")).toBe(true);
+
+      await pollUntil(
+        async () => (receivedEvents.some((ev) => ev.type === "plans:reranked") ? true : null),
+        3_000,
+      );
+      const rerankEvent = receivedEvents.find((ev) => ev.type === "plans:reranked");
+      expect(rerankEvent?.payload?.advisorModel).toBe("ollama/qwen2.5:1.5b");
+    } finally {
+      releaseAi();
+      sub.disconnect();
+    }
+  });
+
+  it("TC-AI-RERANK-02 [F1]: discards background AI rerank when incident is already APPROVED (version changed)", async () => {
+    await loadDemoSeed(pool);
+
+    let releaseAi!: () => void;
+    let aiStarted!: () => void;
+    let aiFinished!: () => void;
+    const aiStartedPromise = new Promise<void>((resolve) => { aiStarted = resolve; });
+    const aiFinishedPromise = new Promise<void>((resolve) => { aiFinished = resolve; });
+    const aiGate = new Promise<void>((resolve) => { releaseAi = resolve; });
+
+    const slowAdvisor: PlanAdvisor = {
+      kind: "LLM",
+      provider: "ollama",
+      modelName: "qwen2.5:1.5b",
+      async rank({ plans }) {
+        aiStarted();
+        await aiGate;
+        const reversed = [...plans].reverse();
+        try {
+          return {
+            rankedPlanIds: reversed.map((p) => p.planKey),
+            explanations: reversed.map((p) => ({ planKey: p.planKey, explanation: "Should be discarded." })),
+          };
+        } finally {
+          aiFinished();
+        }
+      },
+    };
+
+    try {
+      await startWorker({ advisor: slowAdvisor, advisorBackgroundTimeoutMs: 5_000 });
+
+      await fetch(`${baseUrl}/api/alerts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: "evt-f1-rerank-02",
+          truckId: "TRK-03",
+          zone: "CHILLED",
+          type: "COOLING_FAILURE",
+          holdMinutes: 38,
+          occurredAt: new Date().toISOString(),
+        }),
+      });
+
+      const incident = await pollUntil(async () => {
+        const res = await pool.query<{ id: string; version: number }>(
+          `SELECT id::text AS id, version FROM incident WHERE status = 'AWAITING_APPROVAL' LIMIT 1`,
+        );
+        return res.rows[0] ?? null;
+      }, 3_000);
+
+      await aiStartedPromise;
+
+      const plan1 = await pool.query<{ id: string }>(
+        `SELECT id::text AS id FROM rescue_plan WHERE incident_id = $1::bigint AND rank = 1`,
+        [incident.id],
+      );
+      const approveRes = await fetch(`${baseUrl}/api/incidents/${incident.id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ planId: plan1.rows[0]!.id, expectedVersion: incident.version, actor: "dispatcher-1" }),
+      });
+      expect(approveRes.status).toBe(200);
+
+      releaseAi();
+      await aiFinishedPromise;
+      await new Promise<void>((r) => setTimeout(r, 250));
+
+      const afterPlans = await pool.query<{ rank: number; advisor: string; advisor_model: string | null }>(
+        `SELECT rank, advisor, advisor_model FROM rescue_plan WHERE incident_id = $1::bigint ORDER BY rank`,
+        [incident.id],
+      );
+      expect(afterPlans.rows.every((p) => p.advisor === "RULES" && p.advisor_model === null)).toBe(true);
+
+      const auditRes = await pool.query<{ action: string }>(
+        `SELECT action FROM audit_event WHERE incident_id = $1::bigint AND action = 'PLANS_RERANKED'`,
+        [incident.id],
+      );
+      expect(auditRes.rows.length).toBe(0);
+    } finally {
+      releaseAi();
+    }
+  });
+
+  it("TC-AI-RERANK-03 [F1]: invalid AI output leaves RULES ranking and metadata untouched", async () => {
+    await loadDemoSeed(pool);
+
+    let aiDone!: () => void;
+    const aiDonePromise = new Promise<void>((resolve) => { aiDone = resolve; });
+
+    const invalidAdvisor: PlanAdvisor = {
+      kind: "LLM",
+      provider: "ollama",
+      modelName: "qwen2.5:1.5b",
+      async rank() {
+        try {
+          return { rankedPlanIds: ["unknown-plan-id"] };
+        } finally {
+          aiDone();
+        }
+      },
+    };
+
+    await startWorker({ advisor: invalidAdvisor, advisorBackgroundTimeoutMs: 5_000 });
+
+    await fetch(`${baseUrl}/api/alerts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        eventId: "evt-f1-rerank-03",
+        truckId: "TRK-03",
+        zone: "CHILLED",
+        type: "COOLING_FAILURE",
+        holdMinutes: 38,
+        occurredAt: new Date().toISOString(),
+      }),
+    });
+
+    const incident = await pollUntil(async () => {
+      const res = await pool.query<{ id: string }>(
+        `SELECT id::text AS id FROM incident WHERE status = 'AWAITING_APPROVAL' LIMIT 1`,
+      );
+      return res.rows[0] ?? null;
+    }, 3_000);
+
+    await aiDonePromise;
+    await new Promise<void>((r) => setTimeout(r, 250));
+
+    const plansRes = await pool.query<{ rank: number; strategy: string; advisor: string; advisor_model: string | null }>(
+      `SELECT rank, strategy, advisor, advisor_model FROM rescue_plan WHERE incident_id = $1::bigint ORDER BY rank`,
+      [incident.id],
+    );
+    expect(plansRes.rows[0]!.strategy).toBe("FASTEST");
+    expect(plansRes.rows.every((p) => p.advisor === "RULES" && p.advisor_model === null)).toBe(true);
+
+    const auditRes = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_event WHERE incident_id = $1::bigint AND action = 'PLANS_RERANKED'`,
+      [incident.id],
+    );
+    expect(auditRes.rows.length).toBe(0);
   });
 });

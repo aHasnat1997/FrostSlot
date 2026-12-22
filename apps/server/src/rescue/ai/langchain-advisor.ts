@@ -28,6 +28,7 @@ function sanitizeErrorMessage(err: unknown): string {
  */
 export class LangChainAdvisor implements PlanAdvisor {
   readonly kind = "LLM" as const;
+  warmup?: () => Promise<void>;
 
   constructor(
     private readonly model: BaseChatModel,

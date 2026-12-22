@@ -50,6 +50,13 @@ export function formatAuditSummary(
           : String(d.advisor ?? "RULES");
       return `Generated ${String(d.planCount ?? 0)} rescue plan(s) for incident #${incidentId ?? "?"} (${rawModel}).`;
     }
+    case "PLANS_RERANKED": {
+      const rawModel =
+        typeof d.advisorModel === "string" && d.advisorModel.length > 0
+          ? d.advisorModel.replace(/^(gemini|ollama)\//, "")
+          : String(d.advisor ?? "LLM");
+      return `AI reranked ${String(d.planCount ?? 0)} rescue plan(s) for incident #${incidentId ?? "?"} (${rawModel}).`;
+    }
     case "NO_CAPACITY":
       return `No rescue capacity available for incident #${incidentId ?? "?"}; affected cargo marked stranded.`;
     case "RESCUE_APPROVED":

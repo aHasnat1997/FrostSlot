@@ -359,6 +359,9 @@ export const useConsoleStore = create<ConsoleStoreState>((set, get) => ({
       onSnapshot: (snap) => {
         get().applySnapshot(snap);
       },
+      onPlansReranked: () => {
+        void get().refreshSnapshot();
+      },
     });
   },
 

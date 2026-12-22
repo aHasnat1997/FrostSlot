@@ -12,7 +12,9 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 export const DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b";
 export const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 export const DEFAULT_AI_TIMEOUT_MS = 4_000;
+export const DEFAULT_OLLAMA_KEEP_ALIVE = "15m";
 const OLLAMA_PROBE_TIMEOUT_MS = 1_000;
+const OLLAMA_WARMUP_TIMEOUT_MS = 25_000;
 const DEFAULT_REPROBE_INTERVAL_MS = 60_000;
 
 export interface AdvisorEnvConfig {
@@ -82,18 +84,62 @@ function createGeminiAdvisor(
   return new LangChainAdvisor(model, "gemini", modelName, timeoutMs);
 }
 
+/**
+ * Sends a tiny non-blocking `/api/chat` call so Ollama loads the model into
+ * memory with `keep_alive: "15m"` before the first real incident arrives.
+ */
+export async function warmOllamaModel(
+  ollamaUrl: string,
+  modelName: string,
+  fetchFn: typeof fetch = fetch,
+  logger: (message: string) => void = (msg) => console.log(msg),
+  timeoutMs = OLLAMA_WARMUP_TIMEOUT_MS,
+): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const endpoint = `${ollamaUrl.replace(/\/+$/, "")}/api/chat`;
+    const res = await fetchFn(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: modelName,
+        messages: [{ role: "user", content: "ok" }],
+        options: { num_predict: 1 },
+        keep_alive: DEFAULT_OLLAMA_KEEP_ALIVE,
+        stream: false,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    logger(`AI advisor: warmed Ollama model ${modelName} (keep_alive=${DEFAULT_OLLAMA_KEEP_ALIVE})`);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function createOllamaAdvisor(
   baseUrl: string,
   modelName: string,
   timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+  logger: (message: string) => void = (msg) => console.log(msg),
 ): LangChainAdvisor {
   const model = new ChatOllama({
     baseUrl,
     model: modelName,
     temperature: 0,
     maxRetries: 0,
+    keepAlive: DEFAULT_OLLAMA_KEEP_ALIVE,
   });
-  return new LangChainAdvisor(model, "ollama", modelName, timeoutMs);
+  const advisor = new LangChainAdvisor(model, "ollama", modelName, timeoutMs);
+  advisor.warmup = async () => {
+    await warmOllamaModel(baseUrl, modelName, fetchFn, logger);
+  };
+  return advisor;
 }
 
 class ReloadablePlanAdvisor implements PlanAdvisor {
@@ -119,8 +165,11 @@ class ReloadablePlanAdvisor implements PlanAdvisor {
             this.ollamaUrl,
             this.ollamaModel,
             this.timeoutMs,
+            this.fetchFn,
+            this.logger,
           );
           this.logger(`AI advisor: ollama (${this.ollamaModel})`);
+          void warmOllamaModel(this.ollamaUrl, this.ollamaModel, this.fetchFn, this.logger);
           this.dispose();
         })
         .finally(() => {
@@ -148,6 +197,10 @@ class ReloadablePlanAdvisor implements PlanAdvisor {
     signal?: AbortSignal;
   }): Promise<unknown> {
     return this.active.rank(input);
+  }
+
+  async warmup(): Promise<void> {
+    await this.active.warmup?.();
   }
 
   dispose(): void {
@@ -203,7 +256,7 @@ export async function createPlanAdvisor(
   const ollamaReady = await probeOllamaReady(ollamaUrl, ollamaModel, fetchFn);
   if (ollamaReady) {
     logger(`AI advisor: ollama (${ollamaModel})`);
-    return createOllamaAdvisor(ollamaUrl, ollamaModel, timeoutMs);
+    return createOllamaAdvisor(ollamaUrl, ollamaModel, timeoutMs, fetchFn, logger);
   }
 
   logger(`AI advisor: rules (ollama unavailable at ${ollamaUrl}; re-probing every ${Math.round(reprobeIntervalMs / 1000)}s)`);
