@@ -33,16 +33,38 @@ extract_json_string() {
 echo "=== [1/4] Resetting Compose stack and volumes ==="
 docker compose down -v --remove-orphans
 
-echo "=== [2/4] Building and starting FrostSlot (waiting for healthy) ==="
+echo "=== [2/4] Building and starting FrostSlot (waiting for api and web health) ==="
 START_SEC="$(date +%s)"
 if [ "$NO_CACHE" -eq 1 ]; then
   docker compose build --no-cache
-  docker compose up -d --wait
+  docker compose up -d
 else
-  docker compose up --build -d --wait
+  docker compose up --build -d
 fi
+
+HEALTH_READY=0
+for _ in $(seq 1 120); do
+  if curl -fsS "${API_URL}/api/health" 2>/dev/null | grep -q '"status":"ok"' \
+    && curl -fsS -o /dev/null "${WEB_URL}/" 2>/dev/null; then
+    HEALTH_READY=1
+    break
+  fi
+  sleep 1
+done
+
 END_SEC="$(date +%s)"
 ELAPSED_SEC=$((END_SEC - START_SEC))
+if [ "$HEALTH_READY" -ne 1 ]; then
+  echo "FAIL: API (${API_URL}/api/health) and Web (${WEB_URL}/) did not become ready within 120s" >&2
+  docker compose ps >&2
+  exit 1
+fi
+MIGRATE_EXIT="$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -a -q migrate)" 2>/dev/null || echo missing)"
+if [ "$MIGRATE_EXIT" != "0" ]; then
+  echo "FAIL: migrate container exited with code ${MIGRATE_EXIT}" >&2
+  docker compose logs migrate >&2
+  exit 1
+fi
 echo "Stack healthy in ${ELAPSED_SEC}s"
 
 echo "=== [3/4] Checking health endpoints ==="
