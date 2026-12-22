@@ -99,6 +99,14 @@ test.describe("FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03)", ()
     await page.getByRole("button", { name: "Flash surge" }).click();
     await expect(page.getByTestId("console-booking-status")).toContainText("5 bookings succeeded");
 
+    const surgeCard = page.getByTestId("flash-surge-result");
+    await expect(surgeCard).toBeVisible();
+    await expect(surgeCard).toContainText("200");
+    await expect(surgeCard).toContainText("Oversold");
+    await expect(surgeCard).toContainText("5xx");
+    await expect(surgeCard).toContainText("p95");
+    await expect(surgeCard).toContainText("8 / 8");
+
     await expect(page.getByTestId("compartment-TRK-06-CHILLED")).toContainText("8/8");
     const res = await page.request.get("/api/trucks");
     const trucks = (await res.json()) as Array<{
@@ -218,6 +226,10 @@ test.describe("FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03)", ()
     await page.getByRole("button", { name: "Retry storm" }).click();
 
     await expect(page.getByTestId("console-booking-status")).toContainText("IDEMPOTENT REPLAY");
+    await expect(page.getByTestId("console-booking-status")).toContainText(
+      "10 identical requests → 1 shipment",
+    );
+    await expect(page.getByText(/Idempotent replays ×9 for key bk-retry-/)).toBeVisible();
 
     const dbCount = await dbPool.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM shipment`);
     // 13 seeded shipments + 1 new shipment (NOT 5)
@@ -431,5 +443,44 @@ test.describe("FrostSlot E2E Operations Console (FR-UI-01..03, NFR-PERF-03)", ()
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
     expect(overflow).toBe(false);
+  });
+
+  test("E2E-13 [FR-UI-01, FR-DSP-03]: U1 sequence Break TRK-03 -> Competing Approval -> Confirm Pickup -> Break TRK-04 auto-switches panel", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Break TRK-03 Chilled" }).click();
+    await expect(page.getByTestId("rescue-plan").nth(1)).toBeVisible({ timeout: 60_000 });
+
+    await page.getByRole("button", { name: "Competing Approval" }).click();
+    await expect(page.getByTestId("decision-result")).toContainText("Conflict");
+
+    await page.getByRole("button", { name: "Confirm Pickup" }).click();
+    await expect(page.getByTestId("decision-result")).toContainText("Picked up");
+
+    await page.getByRole("button", { name: "Break TRK-04 Frozen" }).click();
+    await expect(page.getByTestId("incident-panel")).toContainText("TRK-04 · FROZEN", {
+      timeout: 60_000,
+    });
+    await expect(page.getByTestId("rescue-plan").first()).toContainText("3 pallets stranded", {
+      timeout: 60_000,
+    });
+  });
+
+  test("E2E-A11Y-02 [FR-UI-01]: U17 mobile 390px viewport has no overflow and compact header <= 120px", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Fleet" })).toBeVisible();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(false);
+
+    const headerBox = await page.locator("header").boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(headerBox!.height).toBeLessThanOrEqual(120);
   });
 });
