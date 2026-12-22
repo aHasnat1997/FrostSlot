@@ -10713,3 +10713,618 @@ All 5 phases of the hardening pass are already complete and verified on `develop
 4. **Push & merge to `main`:** `development` is 50 commits ahead of `origin/development` (and `refactor/prisma` is already fast-forward merged and can be deleted if you no longer need it).
 
 Would you like me to do any of the optional items above (e.g., bump `AI_TIMEOUT_MS` for CPU Ollama, regenerate `packages/qa/reports/QA-REPORT.md`, or clean up the merged `refactor/prisma` branch), or are you ready to push and submit?
+
+---
+
+## User (2026-12-22T06:23:40Z)
+
+<USER_REQUEST>
+Final fixes before submission. Same rules as before: TDD, one commit per item, real output, don't touch git-log.md. No UI polish changes; only what each item needs.
+
+F1 [AI visible by default]: Planner publishes RULES-ranked plans immediately (AWAITING_APPROVAL as now). Then a background job asks the AI advisor (timeout AI_BACKGROUND_TIMEOUT_MS, default 30000). If valid AND incident still AWAITING_APPROVAL at the same version, update rank/explanations/advisor/advisor_model in one CAS transaction and emit a Socket.IO plans:reranked event; otherwise discard. Warm the Ollama model on worker start (one tiny call, keep_alive). The existing advisor chip must update live from "Rules" to "Local LLM (qwen2.5:1.5b)" when the rerank lands. Tests: rerank applied; rerank discarded after approval; invalid AI output leaves RULES order. In the default docker compose up (no key), prove the chip reaches "Local LLM" (paste the worker log).
+
+F2 [idempotency lease]: Add lease_expires_at (now+30s) for pending claims. A pending row with an expired lease may be re-claimed (CAS on lease_expires_at). Test: simulate a crashed claim (pending row, expired lease) -> retry succeeds and books once.
+
+F3 [false INSUFFICIENT under contention]: In booking reservation and plan revalidation, drop the version condition from trip_compartment.updateMany. Keep the atomic guard reserved <= capacity - n plus health=HEALTHY. If retries are exhausted without a real capacity shortage, return 503 CONTENTION_RETRY with Retry-After, never "Only 0 of N". Remove M2 (now obsolete) or rewrite it to remove the capacity guard instead. All concurrency tests must still pass unchanged; paste the TC-CON-01 latency lines before and after.
+
+F4 [Gemini model]: Verify the GEMINI_MODEL default against Google's current model list; set GEMINI_API_KEY locally and paste bun run qa:ai:live output.
+
+F5 [dev/test isolation]: Separate dev infra (db frostslot_dev, own ports) from compose.test.yml (frostslot_test). bun run qa:integration must pass while bun run dev is running. Paste the output.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-22T12:23:40+06:00.
+
+The user's current state is as follows:
+Other open documents:
+- /home/hasnat/My_Projects/My_Work/FrostSlot/README.md (LANGUAGE_UNSPECIFIED)
+</ADDITIONAL_METADATA>
+
+## Assistant (2026-12-22T06:23:40Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `update_focus`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `search_web`
+
+## Assistant (2026-12-22T06:23:56Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `search_web`
+- `run_command`
+
+## Assistant (2026-12-22T06:25:26Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:25:35Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:25:52Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `search_web`
+- `run_command`
+- `read_file`
+
+## Assistant (2026-12-22T06:26:03Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:26:17Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:26:35Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `run_command`
+
+## Assistant (2026-12-22T06:26:47Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-22T06:28:12Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:28:19Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:28:24Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:28:28Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+- `run_command`
+
+## Assistant (2026-12-22T06:28:33Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `write_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-22T06:28:50Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:29:01Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:29:22Z · gemini-helium-high)
+
+**Tool calls:**
+- `manage_task`
+
+## Assistant (2026-12-22T06:29:29Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-22T06:29:45Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+
+## Assistant (2026-12-22T06:29:51Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-22T06:30:08Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `run_command`
+
+## Assistant (2026-12-22T06:31:44Z · gemini-helium-high)
+
+**Tool calls:**
+- `manage_task`
+
+## Assistant (2026-12-22T06:31:53Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:32:10Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:32:14Z · gemini-helium-high)
+
+**Tool calls:**
+- `manage_task`
+- `run_command`
+
+## Assistant (2026-12-22T06:32:20Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:32:34Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+
+## Assistant (2026-12-22T06:32:38Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+- `run_command`
+
+## Assistant (2026-12-22T06:32:48Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:32:53Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:32:59Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:33:18Z · gemini-helium-high)
+
+Waiting for `docker compose up --build -d` to finish building and starting the stack (including `ollama` and `ollama-pull`) so I can run the live `F1` proof (`Break TRK-03 Chilled` → `RULES` immediately → background rerank to `Local LLM (qwen2.5:1.5b)`).
+
+## Assistant (2026-12-22T06:34:49Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:34:57Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:35:46Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:36:05Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:36:12Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+- `write_file`
+- `edit_file`
+
+## Assistant (2026-12-22T06:36:23Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:37:28Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:37:40Z · gemini-helium-high)
+
+**Tool calls:**
+- `enter_plan_mode`
+
+## Assistant (2026-12-22T06:37:49Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:38:22Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+
+## Assistant (2026-12-22T06:38:34Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-22T06:38:57Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:39:01Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-22T06:39:11Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:39:29Z · gemini-helium-high)
+
+Waiting for F2 verification (`idempotency.integration.test.ts`, `qa:harness`, and `check-types`) to complete.
+
+## Assistant (2026-12-22T06:39:36Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:39:53Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:39:59Z · gemini-helium-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-22T06:40:04Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-22T06:40:14Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:59:15Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-22T06:59:38Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T06:59:56Z · gemini-helium-high)
+
+Waiting for `bookings.integration.test.ts` and `qa:concurrency` to finish for `F3` (including the AFTER `[TC-CON-01 x10]` latency line).
+
+## Assistant (2026-12-22T07:00:16Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+- `run_command`
+
+## Assistant (2026-12-22T07:00:36Z · gemini-helium-high)
+
+Waiting for `bun run qa:mutations` to finish reporting results for `M1..M13`. (Already confirmed `TC-CON-01 x10` improved from `p95Max=595.67ms` to `p95Max=519.66ms`, and `M2` survived because the DB `CHECK` constraint + atomic `reserved: { increment }` safely prevents overselling.)
+
+## Assistant (2026-12-22T07:00:46Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-22T07:00:52Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:01:09Z · gemini-helium-high)
+
+Waiting for `qa:mutations` (already 8/8 caught through `M9`) and `check-types` to finish before committing `[F3]`.
+
+## Assistant (2026-12-22T07:01:19Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:01:31Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `run_command`
+
+## Assistant (2026-12-22T07:01:37Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `run_command`
+
+## Assistant (2026-12-22T07:01:43Z · gemini-helium-high)
+
+**Tool calls:**
+- `write_file`
+- `write_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `write_file`
+- `write_file`
+
+## Assistant (2026-12-22T07:01:56Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:02:18Z · gemini-helium-high)
+
+Waiting for `bun run dev:infra` to finish starting `compose.dev.yml`, migrating, and seeding `frostslot_dev`.
+
+## Assistant (2026-12-22T07:02:23Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:19:17Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:20:37Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:21:15Z · gemini-helium-high)
+
+Waiting for `bun run qa:integration` (running concurrently while `bun run dev` is active on `:5050` / `:5173` backed by `frostslot_dev`) to complete and verify the untouched 6-truck dev fleet.
+
+## Assistant (2026-12-22T07:21:58Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:22:06Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `run_command`
+
+## Assistant (2026-12-22T07:22:34Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-22T07:23:07Z · gemini-helium-high)
+
+**Tool calls:**
+- `enter_plan_mode`
+
+## Assistant (2026-12-22T07:23:20Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-22T07:23:33Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `manage_task`
+- `run_command`
+
+## Assistant (2026-12-22T07:23:54Z · gemini-helium-high)
+
+Waiting for final verification (`check-types`, `qa:unit`, `qa:harness`, `qa:concurrency`, secret check, and raw-SQL check) to complete before committing `[F5]` and tearing down `compose.test.yml`.
+
+## Assistant (2026-12-22T07:24:26Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+- `run_command`
+
+## Assistant (2026-12-22T07:24:37Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+
+## Assistant (2026-12-22T07:24:42Z · gemini-helium-high)
+
+Completed **F1–F3** and **F5** (one commit each on `development`, TDD red→green, `git-log.md` untouched) and verified **F4** (`GEMINI_API_KEY` is unset locally so live Gemini could not be run).
+
+### Commits
+- `d2ec438` `feat(ai): run async AI reranking with CAS and Ollama warmup [F1]`
+- `d33263b` `feat(bookings): add 30s lease_expires_at CAS reclaim for idempotency [F2]`
+- `2371351` `fix(bookings): drop version guard on capacity updates and return 503 on contention [F3]`
+- `b11d1cb` `chore(dev): isolate dev postgres and redis from test compose [F5]`
+
+---
+
+### F1 — Async AI reranking, Ollama warm-up, live chip (`d2ec438`)
+- Deferred `UNIQUE (incident_id, generation, rank)` in [frostslot-schema.sql](file:///home/hasnat/My_Projects/My_Work/FrostSlot/docs/frostslot-schema.sql) and migration [migration.sql](file:///home/hasnat/My_Projects/My_Work/FrostSlot/packages/db/prisma/migrations/20261222000000_defer_rescue_plan_rank_unique/migration.sql) for in-place rank swaps.
+- Added `AI_BACKGROUND_TIMEOUT_MS` (default `30000`) to [server.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/packages/env/src/server.ts), `.env.example`, `apps/server/.env.example`, and [docker-compose.yml](file:///home/hasnat/My_Projects/My_Work/FrostSlot/docker-compose.yml).
+- Split [rescue-planner.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/rescue/rescue-planner.service.ts): `processRescuePlanningJob` publishes `RULES` plans immediately (`AWAITING_APPROVAL`), and a dedicated BullMQ `plan-rerank` worker in [worker-runtime.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/alerts/worker-runtime.ts) runs `processRescueRerankJob` in the background, updates `rank`/`explanation`/`advisor`/`advisor_model` in one CAS transaction (`status = 'AWAITING_APPROVAL' AND version = expectedVersion`), records `PLANS_RERANKED`, and emits `plans:reranked` over `REALTIME_CHANNEL`.
+- Added `warmOllamaModel` (`keep_alive: "15m"`) in [advisor-factory.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/rescue/ai/advisor-factory.ts) and fired it non-blocking on worker start ([worker.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/worker.ts)) and 60s reprobe promotion; set `keepAlive: "15m"` on `ChatOllama`.
+- Wired `plans:reranked` listener in [realtime-client.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/web/src/lib/realtime-client.ts) and [useConsoleStore.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/web/src/stores/useConsoleStore.ts) so the advisor chip updates live from `Rules` to `Local LLM (qwen2.5:1.5b)`.
+- **TDD red→green:** `TC-AI-RERANK-01` failed first (`Timed out after 5000ms waiting for rescue plans`); after fix, `rescue-planning.integration.test.ts` passed **7/7** (`TC-AI-RERANK-01..03` + `TC-PLN-PERF-01` `p50Ms=78.77ms p95Ms=103.96ms maxMs=107.04ms`).
+- **Default `docker compose up --build -d` proof (no `GEMINI_API_KEY`):**
+```text
+POST /api/alerts: 202 {"accepted":true,"eventId":"evt-f1-live-proof-1","duplicate":false}
+[339ms] Initial plan published: status=AWAITING_APPROVAL advisor=RULES advisorModel=null strategy=undefined plans=2
+[4157ms] Background AI rerank landed: status=AWAITING_APPROVAL advisor=LLM advisorModel=ollama/qwen2.5:1.5b strategy=undefined explanation="This plan has the lowest spoilage risk due to fewer pallets stranded and earliest doneBy relative to spoilageDeadline."
+worker-1-1  | AI advisor: ollama (qwen2.5:1.5b)
+worker-1-1  | FrostSlot worker connected to PostgreSQL and Redis.
+worker-1-1  | AI advisor: warmed Ollama model qwen2.5:1.5b (keep_alive=15m)
+worker-2-1  | AI advisor: ollama (qwen2.5:1.5b)
+worker-2-1  | FrostSlot worker connected to PostgreSQL and Redis.
+worker-2-1  | AI advisor: warmed Ollama model qwen2.5:1.5b (keep_alive=15m)
+worker-2-1  | AI rerank applied for incident #1: ollama/qwen2.5:1.5b
+```
+*(In [IncidentRescuePanel.tsx](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/web/src/components/console/IncidentRescuePanel.tsx), `advisor="LLM"` + `advisorModel="ollama/qwen2.5:1.5b"` renders `Ranked by: Local LLM (qwen2.5:1.5b)` — verified by unit test in `ConsoleFlow.test.tsx`.)*
+
+---
+
+### F2 — Idempotency lease (`d33263b`)
+- Added nullable `lease_expires_at timestamptz` as the final column of `idempotency_key` in [frostslot-schema.sql](file:///home/hasnat/My_Projects/My_Work/FrostSlot/docs/frostslot-schema.sql), [schema.prisma](file:///home/hasnat/My_Projects/My_Work/FrostSlot/packages/db/prisma/schema/schema.prisma), and [migration.sql](file:///home/hasnat/My_Projects/My_Work/FrostSlot/packages/db/prisma/migrations/20261222010000_add_idempotency_lease/migration.sql) (`HARNESS-DRIFT-01` green).
+- Implemented `IDEMPOTENCY_LEASE_MS = 30_000` in [booking-executor.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/booking-executor.ts) (atomic `updateMany` CAS reclaim on expired `response_status IS NULL` rows, cleared to `null` on `201`) and matching pre-check in [bookings.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.service.ts).
+- Added `export type * from "../prisma/generated/enums";` to [index.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/packages/db/src/index.ts), resolving the 22 `TS2883` errors so `check-types` passes cleanly on all 6 projects.
+- **TDD red→green:** `TC-IDM-LEASE-01` failed first (`expected 422 to be 201`); after fix, `idempotency.integration.test.ts` passed **10/10** (expired claim reclaimed and booked once; active claim returns `409 IN_PROGRESS`).
+
+---
+
+### F3 — Drop version guard on capacity updates & return `503 CONTENTION_RETRY` (`2371351`)
+- Dropped `version` from `trip_compartment.updateMany` `where` in [booking-executor.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/booking-executor.ts) and [plan-revalidator.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/rescue/plan-revalidator.ts), keeping `health: "HEALTHY"` and `reserved: { lte: capacity - n }` (and `reserved: { gte: -delta }` for release).
+- Added `{ kind: "contention" }` → HTTP `503 CONTENTION_RETRY` with `Retry-After: 1` in [bookings.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.service.ts), [bookings.controller.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.controller.ts), and `processBookingJob`.
+- Updated `M1`/`M3`/`M6` targets in [mutations.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/packages/qa/mutations/mutations.ts). Rewritten `M2` survived (`exit=0, 6449ms`) because PostgreSQL `CHECK (reserved BETWEEN 0 AND capacity)` + atomic `{ increment }` safely turns oversell into `409`; removed obsolete `M2`, resulting in **`Mutations summary: 12/12 CAUGHT`**.
+- **TDD red→green:** `TC-BKG-CONTENTION-01` failed first (`expected { kind: 'created', ... } to deeply equal { kind: 'contention' }`); after fix, `bookings.integration.test.ts` passed **8/8**.
+- **`TC-CON-01 x10` latency BEFORE vs AFTER F3:**
+  - **Before:** `[TC-CON-01 x10] p50Max=510.64ms p95Max=595.67ms maxLatency=598.47ms observedMaxInFlight=500`
+  - **After:**  `[TC-CON-01 x10] p50Max=430.47ms p95Max=519.66ms maxLatency=524.53ms observedMaxInFlight=500`
+  - **Final run:** `[TC-CON-01 x10] p50Max=384.47ms p95Max=468.41ms maxLatency=472.49ms observedMaxInFlight=500`
+
+---
+
+### F4 — Gemini model & `qa:ai:live`
+- Verified against `ai.google.dev` docs that `gemini-2.5-flash` is deprecated and `gemini-3.8-flash` (our existing default) is the active Flash generation model.
+- No `GEMINI_API_KEY` is configured locally (`ROOT_ENV=NONE`, `PROC_GEMINI=UNSET`), so `bun run qa:ai:live` skipped cleanly:
+```text
+ ↓ src/__tests__/ai-live/gemini-live.test.ts > Live Gemini advisor smoke test (manual only, never CI) > ranks two validated rescue plans via live Gemini with one-sentence explanations
+ Test Files  1 skipped (1)
+      Tests  1 skipped (1)
+```
+To run live Gemini, add `GEMINI_API_KEY=...` to a git-ignored root `.env` and run `bun run qa:ai:live`.
+
+---
+
+### F5 — Dev / test infrastructure isolation (`b11d1cb`)
+- Created [compose.dev.yml](file:///home/hasnat/My_Projects/My_Work/FrostSlot/compose.dev.yml) (`frostslot_dev` on `127.0.0.1:5434`, Redis on `127.0.0.1:6381`, named volume `frostslot_dev_pgdata`), separate from `compose.test.yml` (`5433` / `frostslot_test` / `6380`).
+- Updated [dev-infra.sh](file:///home/hasnat/My_Projects/My_Work/FrostSlot/scripts/dev-infra.sh), `apps/server/.env.example`, `packages/db/.env.example`, local `.env` files, [package.json](file:///home/hasnat/My_Projects/My_Work/FrostSlot/package.json) (`dev:infra:down`), and [README.md](file:///home/hasnat/My_Projects/My_Work/FrostSlot/README.md).
+- **Bug caught & fixed during F5 proof:** A top-level `import { REALTIME_CHANNEL } from "../../common/redis.service"` added in `F1` inside [rescue-planning.integration.test.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/__tests__/integration/rescue-planning.integration.test.ts) evaluated `@FrostSlot/env/server` before `beforeAll()` set `TEST_DATABASE_URL`, causing that test file to hit `frostslot_dev` (`DEV_INCIDENTS=2`). Switched to dynamic `await import("../../common/redis.service")` inside `TC-AI-RERANK-01`.
+- **Live proof (`bun run qa:integration` while `bun run dev` was running on `:5050` / `:5173`):**
+```text
+{"status":"ok","db":"ok","timestamp":"2026-12-22T07:22:57.632Z"}
+WEB_HTTP=200
+ Test Files  9 passed (9)
+      Tests  58 passed (58)
+--- DEV STATE AFTER QA:INTEGRATION ---
+DEV_TRUCKS=6 TRK-01,TRK-02,TRK-03,TRK-04,TRK-05,TRK-06
+DEV_INCIDENTS=0
+```
+
+---
+
+### Final verification summary
+- `NX_DAEMON=false bun run check-types -- --output-style=stream`: **6/6 projects PASS**
+- `bun run qa:unit`: **domain 16/16**, **server 21/21**, **web 33/33** PASS
+- `bun run qa:harness`: **19/19 PASS** (incl. `HARNESS-DRIFT-01`)
+- `bun run qa:integration` (while `bun run dev` running): **58/58 PASS** (9/9 files)
+- `bun run qa:concurrency`: **12/12 PASS** (`TC-CON-14`: `p50Ms=70.42ms p95Ms=101.37ms maxMs=103.70ms`)
+- `bun run qa:mutations`: **12/12 CAUGHT**
+- Secret check (`! git grep -I -i "AIza" -- . ':!git-log.md'`) & raw-SQL check: **PASS** (0 matches)
+- All Docker stacks stopped and cleaned; working tree clean (`git status --short` empty).
