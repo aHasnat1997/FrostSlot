@@ -152,6 +152,7 @@ export class ConsoleService {
       }),
       this.db.prisma.shipment.groupBy({
         by: ["partner_id", "external_ref"],
+        where: { external_ref: { not: null } },
         _count: { id: true },
         having: { id: { _count: { gt: 1 } } },
       }),

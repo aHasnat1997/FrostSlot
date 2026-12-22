@@ -1,7 +1,12 @@
-import { resetDatabaseSchema, TEST_DATABASE_URL, TEST_REDIS_URL } from "@FrostSlot/qa";
+import {
+  createTestPool,
+  loadDemoSeed,
+  resetDatabaseSchema,
+  TEST_DATABASE_URL,
+  TEST_REDIS_URL,
+} from "@FrostSlot/qa";
 import type { INestApplication } from "@nestjs/common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { seedDatabase } from "@FrostSlot/db/seed";
 
 describe("GET /api/console/invariants (U13)", () => {
   let app: INestApplication;
@@ -13,8 +18,13 @@ describe("GET /api/console/invariants (U13)", () => {
     process.env.DEMO_MODE = "true";
     process.env.CORS_ORIGIN = "http://localhost:5173";
 
-    await resetDatabaseSchema(TEST_DATABASE_URL);
-    await seedDatabase({ databaseUrl: TEST_DATABASE_URL });
+    const pool = createTestPool(2, TEST_DATABASE_URL);
+    try {
+      await resetDatabaseSchema(pool);
+      await loadDemoSeed(pool);
+    } finally {
+      await pool.end();
+    }
 
     const { createApp } = await import("../../app.factory");
     app = await createApp({ logger: false });
