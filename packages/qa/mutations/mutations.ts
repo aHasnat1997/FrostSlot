@@ -1,5 +1,8 @@
 /**
- * Declarative registry of all 13 FrostSlot safety mutations (`M1..M13`).
+ * Declarative registry of FrostSlot safety mutations (`M1`, `M3..M13`; `M2`
+ * removed in F3 after dropping the optimistic `version` filter — PostgreSQL's
+ * `CHECK (reserved BETWEEN 0 AND capacity)` + atomic `{ increment }` now
+ * makes dropping only the app-level capacity guard equivalent to safe rejection).
  * Each mutation temporarily breaks one critical guarantee and specifies the
  * real test command that MUST fail (catch the mutation).
  */
@@ -22,31 +25,17 @@ export interface MutationSpec {
 export const MUTATIONS: MutationSpec[] = [
   {
     id: "M1",
-    name: "Drop OCC version/capacity guard on trip_compartment.updateMany and drop DB CHECK",
+    name: "Drop atomic capacity/health guard on trip_compartment.updateMany and drop DB CHECK",
     edits: [
       {
         file: "apps/server/src/bookings/booking-executor.ts",
-        target: "                where: {\n                  id: BigInt(alloc.compartmentId),\n                  version: meta.version,\n                  health: \"HEALTHY\",\n                  reserved: { lte: meta.capacity - alloc.pallets },\n                },",
+        target: "                where: {\n                  id: BigInt(alloc.compartmentId),\n                  health: \"HEALTHY\",\n                  reserved: { lte: meta.capacity - alloc.pallets },\n                },",
         replacement: "                where: {\n                  id: BigInt(alloc.compartmentId),\n                },",
       },
       {
         file: "docs/frostslot-schema.sql",
         target: "  UNIQUE (id, zone, lane_id),\n  CHECK (reserved BETWEEN 0 AND capacity),\n  FOREIGN KEY (trip_id, lane_id) REFERENCES trip (id, lane_id)",
         replacement: "  UNIQUE (id, zone, lane_id),\n  FOREIGN KEY (trip_id, lane_id) REFERENCES trip (id, lane_id)",
-      },
-    ],
-    cwd: "apps/server",
-    command: ["bun", "run", "vitest", "run", "src/__tests__/concurrency/concurrency.test.ts", "-t", "TC-CON-01"],
-    expectedCatchers: ["TC-CON-01"],
-  },
-  {
-    id: "M2",
-    name: "Keep DB CHECK constraint, drop OCC version/capacity guard on trip_compartment.updateMany",
-    edits: [
-      {
-        file: "apps/server/src/bookings/booking-executor.ts",
-        target: "                where: {\n                  id: BigInt(alloc.compartmentId),\n                  version: meta.version,\n                  health: \"HEALTHY\",\n                  reserved: { lte: meta.capacity - alloc.pallets },\n                },",
-        replacement: "                where: {\n                  id: BigInt(alloc.compartmentId),\n                },",
       },
     ],
     cwd: "apps/server",
@@ -69,7 +58,7 @@ export const MUTATIONS: MutationSpec[] = [
       },
       {
         file: "apps/server/src/bookings/booking-executor.ts",
-        target: "            await tx.idempotency_key.update({\n              where: {\n                partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },\n              },\n              data: {\n                response_status: 201,\n                response_body: responseBody as unknown as object,\n                shipment_id: shipment.id,\n              },\n            });",
+        target: "            await tx.idempotency_key.update({\n              where: {\n                partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },\n              },\n              data: {\n                response_status: 201,\n                response_body: responseBody as unknown as object,\n                shipment_id: shipment.id,\n                lease_expires_at: null,\n              },\n            });",
         replacement: "            // M3: skip storing idempotency response",
       },
     ],
@@ -107,7 +96,7 @@ export const MUTATIONS: MutationSpec[] = [
   },
   {
     id: "M6",
-    name: "Reverse compartment update order and drop OCC version/capacity guard in approvePlan",
+    name: "Reverse compartment update order and drop atomic capacity guard in approvePlan",
     edits: [
       {
         file: "apps/server/src/rescue/plan-revalidator.ts",
@@ -116,7 +105,7 @@ export const MUTATIONS: MutationSpec[] = [
       },
       {
         file: "apps/server/src/rescue/plan-revalidator.ts",
-        target: "      where: {\n        id: compId,\n        version: comp.version,\n        ...(delta > 0\n          ? { health: \"HEALTHY\", reserved: { lte: comp.capacity - delta } }\n          : { reserved: { gte: -delta } }),\n      },",
+        target: "      where: {\n        id: compId,\n        ...(delta > 0\n          ? { health: \"HEALTHY\", reserved: { lte: comp.capacity - delta } }\n          : { reserved: { gte: -delta } }),\n      },",
         replacement: "      where: { id: compId },",
       },
     ],

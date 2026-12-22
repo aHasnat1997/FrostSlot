@@ -209,7 +209,6 @@ export async function revalidateAndApplyPlan(
     const updated = await tx.trip_compartment.updateMany({
       where: {
         id: compId,
-        version: comp.version,
         ...(delta > 0
           ? { health: "HEALTHY", reserved: { lte: comp.capacity - delta } }
           : { reserved: { gte: -delta } }),

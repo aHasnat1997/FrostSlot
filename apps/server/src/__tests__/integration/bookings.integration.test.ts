@@ -533,6 +533,79 @@ describe("Bookings API & inventory invariants (FR-INV-01..02, FR-BKG-01..04, NFR
       { compartmentId: String(healthyFrozen.id), truckCode: "TRK-MIX", pallets: 4 },
     ]);
   });
+
+  it("TC-BKG-CONTENTION-01 [F3]: exhausted retries without capacity shortage returns contention (503 CONTENTION_RETRY + Retry-After), never 409 INSUFFICIENT_CAPACITY", async () => {
+    const origin = await factory.createHub({ code: "DHK" });
+    const dest = await factory.createHub({ code: "CTG" });
+    const lane = await factory.createLane(origin.id, dest.id);
+    const partner = await factory.createPartner({ code: "PARTNER-A" });
+    const trk = await factory.createTruck("TRK-CNT-1");
+    const trip = await factory.createTrip({
+      truckId: trk.id,
+      laneId: lane.id,
+      departsOffsetMin: 60,
+      durationMin: 120,
+    });
+    await factory.createCompartment({
+      tripId: trip.id,
+      laneId: lane.id,
+      zone: "CHILLED",
+      capacity: 10,
+      reserved: 0,
+    });
+
+    const { executeBookingTx, processBookingJob } = await import("../../bookings/booking-executor");
+    const { createDbPool, createPrismaClient } = await import("@FrostSlot/db");
+    const testPool = createDbPool(TEST_DATABASE_URL, 2);
+    const testPrisma = createPrismaClient(testPool);
+    try {
+      const outcome = await executeBookingTx(testPrisma, {
+        partnerId: partner.id,
+        partnerCode: partner.code,
+        laneId: lane.id,
+        laneCode: "DHK-CTG",
+        idempotencyKey: "key-contention-01",
+        requestHash: "hash-contention-01",
+        zone: "CHILLED",
+        pallets: 1,
+        deliverBy: clock.plusMinutes(400),
+        externalRef: "EXT-CNT-01",
+        now: clock.now(),
+        maxAttempts: 0,
+      });
+      expect(outcome).toEqual({ kind: "contention" });
+
+      const jobRes = await processBookingJob(
+        {
+          idempotencyKey: "key-contention-job-01",
+          partnerId: partner.id,
+          partnerCode: partner.code,
+          laneId: lane.id,
+          laneCode: "DHK-CTG",
+          originHub: "DHK",
+          destinationHub: "CTG",
+          zone: "CHILLED",
+          pallets: 1,
+          deliverBy: clock.plusMinutes(400).toISOString(),
+          externalRef: "EXT-CNT-JOB-01",
+          requestHash: "hash-contention-job-01",
+          enqueuedAt: clock.iso(),
+        },
+        { prisma: testPrisma, clock: () => clock.now(), maxAttempts: 0 },
+      );
+      expect(jobRes.status).toBe(503);
+      expect(jobRes.body.code).toBe("CONTENTION_RETRY");
+    } finally {
+      await testPrisma.$disconnect();
+      await testPool.end();
+    }
+
+    const counts = await pool.query<{ shipments: string; idems: string }>(
+      `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
+              (SELECT COUNT(*) FROM idempotency_key) AS idems`,
+    );
+    expect(counts.rows[0]).toEqual({ shipments: "0", idems: "0" });
+  });
 });
 
 // Keep httpBurst imported cleanly so Vitest tree-shaking does not flag unused bindings if needed later.

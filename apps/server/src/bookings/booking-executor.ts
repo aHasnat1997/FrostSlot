@@ -21,6 +21,7 @@ export interface ExecuteBookingTxParams {
   externalRef: string;
   now: Date;
   async?: boolean;
+  maxAttempts?: number;
 }
 
 export type BookingTxOutcome =
@@ -29,6 +30,7 @@ export type BookingTxOutcome =
   | { kind: "key_reused" }
   | { kind: "duplicate_ref"; externalRef: string }
   | { kind: "in_progress" }
+  | { kind: "contention" }
   | { kind: "insufficient"; requested: number; available: number; soldOut: boolean };
 
 export interface AsyncBookingJobPayload {
@@ -172,7 +174,10 @@ export async function executeBookingTx(
   const claim = await claimIdempotencyKey(prisma, params);
   if (!claim.claimed) return claim.outcome;
 
-  const maxAttempts = Math.max(3, env.BOOKING_CONCURRENCY_LIMIT);
+  const maxAttempts =
+    params.maxAttempts !== undefined
+      ? Math.max(0, params.maxAttempts)
+      : Math.max(3, env.BOOKING_CONCURRENCY_LIMIT);
   let releaseClaim = true;
 
   try {
@@ -263,7 +268,6 @@ export async function executeBookingTx(
               const updated = await tx.trip_compartment.updateMany({
                 where: {
                   id: BigInt(alloc.compartmentId),
-                  version: meta.version,
                   health: "HEALTHY",
                   reserved: { lte: meta.capacity - alloc.pallets },
                 },
@@ -365,7 +369,7 @@ export async function executeBookingTx(
             await new Promise<void>((r) => setTimeout(r, 1 + Math.floor(Math.random() * 4)));
             continue;
           }
-          return { kind: "insufficient", requested: params.pallets, available: 0, soldOut: false };
+          return { kind: "contention" };
         }
         if (isPrismaUniqueViolation(err)) {
           return { kind: "duplicate_ref", externalRef: params.externalRef };
@@ -376,7 +380,7 @@ export async function executeBookingTx(
         throw err;
       }
     }
-    return { kind: "insufficient", requested: params.pallets, available: 0, soldOut: false };
+    return { kind: "contention" };
   } finally {
     if (releaseClaim) {
       await prisma.idempotency_key
@@ -398,6 +402,7 @@ export async function processBookingJob(
     prisma: PrismaClient;
     clock: () => Date;
     setSoldOut?: (laneCode: string, zone: string, ttlSec: number) => Promise<void>;
+    maxAttempts?: number;
   },
 ): Promise<AsyncBookingJobResult> {
   const now = options.clock();
@@ -427,6 +432,7 @@ export async function processBookingJob(
     externalRef: payload.externalRef,
     now,
     async: true,
+    maxAttempts: options.maxAttempts,
   });
 
   switch (outcome.kind) {
@@ -440,6 +446,19 @@ export async function processBookingJob(
       return { status: 409, replay: false, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: { code: "DUPLICATE_EXTERNAL_REF", message: `Duplicate externalRef: ${outcome.externalRef}` } };
     case "in_progress":
       return { status: 409, replay: false, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: { code: "IN_PROGRESS", message: "Booking with this Idempotency-Key is currently in progress" } };
+    case "contention":
+      return {
+        status: 503,
+        replay: false,
+        clientId: payload.clientId,
+        laneCode: payload.laneCode,
+        zone: payload.zone,
+        body: {
+          code: "CONTENTION_RETRY",
+          message: "High contention on compartment capacity; please retry",
+          retryAfter: 1,
+        },
+      };
     case "insufficient":
       if (outcome.soldOut && options.setSoldOut) {
         await options.setSoldOut(payload.laneCode, payload.zone, env.AVAIL_CACHE_TTL_SEC);

@@ -313,6 +313,15 @@ export class BookingsService implements OnModuleDestroy {
             message: "Booking with this Idempotency-Key is currently in progress",
             retryAfter: 1,
           });
+        case "contention":
+          throw new HttpException(
+            {
+              code: "CONTENTION_RETRY",
+              message: "High contention on compartment capacity; please retry",
+              retryAfter: 1,
+            },
+            HttpStatus.SERVICE_UNAVAILABLE,
+          );
         case "insufficient":
           if (outcome.soldOut) {
             await this.redis.setSoldOut(req.laneCode, req.zone, env.AVAIL_CACHE_TTL_SEC);
