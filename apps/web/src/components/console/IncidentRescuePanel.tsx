@@ -120,7 +120,7 @@ export function IncidentRescuePanel({
     <section
       aria-labelledby="incidents-heading"
       data-testid="incident-panel"
-      className="order-2 flex flex-col justify-between gap-4 rounded-md border border-line bg-surface p-4 shadow-sm lg:order-none lg:col-span-4 lg:row-span-2"
+      className="order-2 flex flex-col justify-start gap-4 rounded-md border border-line bg-surface p-4 shadow-sm lg:order-none lg:col-span-4 lg:row-span-2"
     >
       <div className="flex flex-col gap-3">
         <header className="flex items-center justify-between border-b border-line pb-3">
@@ -301,7 +301,10 @@ export function IncidentRescuePanel({
         )}
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-line pt-3">
+      <div
+        data-testid="incident-actions"
+        className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface/95 pt-3 backdrop-blur-xs"
+      >
         {incident.status === "AWAITING_APPROVAL" ? (
           <button
             type="button"

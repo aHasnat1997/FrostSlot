@@ -424,4 +424,16 @@ describe("ConsolePage operational workflows", () => {
     expect(input).toHaveAttribute("type", "datetime-local");
     expect(screen.queryByLabelText(/Spoilage deadline/i)).not.toBeInTheDocument();
   });
+
+  it("U16: places rescue action bar directly beneath plans with sticky footer", async () => {
+    const user = userEvent.setup();
+    render(<ConsolePage />);
+
+    await user.click(screen.getByRole("button", { name: /Break TRK-03 Chilled/i }));
+    const panel = screen.getByTestId("incident-panel");
+    expect(panel).not.toHaveClass("justify-between");
+    const actions = screen.getByTestId("incident-actions");
+    expect(actions).toHaveClass("sticky");
+    expect(actions).toHaveClass("bottom-0");
+  });
 });
