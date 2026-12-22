@@ -133,6 +133,7 @@ CREATE TABLE idempotency_key (
   shipment_id     bigint REFERENCES shipment(id),
   created_at      timestamptz NOT NULL,
   expires_at      timestamptz NOT NULL,
+  lease_expires_at timestamptz,
   PRIMARY KEY (partner_id, key)
 );
 CREATE INDEX ix_idem_expiry ON idempotency_key (expires_at);

@@ -97,7 +97,7 @@ export class BookingsService implements OnModuleDestroy {
       ? {
           idempotency_keys: {
             where: { key: idemCheck.key, expires_at: { gt: idemCheck.now } },
-            select: { request_hash: true, response_status: true, response_body: true },
+            select: { request_hash: true, response_status: true, response_body: true, lease_expires_at: true },
             take: 1,
           },
         }
@@ -238,23 +238,30 @@ export class BookingsService implements OnModuleDestroy {
             request_hash: string;
             response_status: number | null;
             response_body: unknown;
+            lease_expires_at: Date | null;
           }>;
         }
       ).idempotency_keys?.[0];
 
       if (stored) {
-        if (stored.request_hash !== requestHash) {
-          throw new UnprocessableEntityException({
-            code: "KEY_REUSED",
-            message: "Idempotency-Key was already used with a different request payload",
-          });
-        }
-        if (stored.response_status !== null && stored.response_body !== null) {
-          return {
-            status: stored.response_status,
-            replay: true,
-            body: stored.response_body as BookingResponse,
-          };
+        const isExpiredPending =
+          stored.response_status === null &&
+          stored.lease_expires_at !== null &&
+          stored.lease_expires_at.getTime() <= now.getTime();
+        if (!isExpiredPending) {
+          if (stored.request_hash !== requestHash) {
+            throw new UnprocessableEntityException({
+              code: "KEY_REUSED",
+              message: "Idempotency-Key was already used with a different request payload",
+            });
+          }
+          if (stored.response_status !== null && stored.response_body !== null) {
+            return {
+              status: stored.response_status,
+              replay: true,
+              body: stored.response_body as BookingResponse,
+            };
+          }
         }
       }
 

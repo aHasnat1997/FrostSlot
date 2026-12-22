@@ -64,11 +64,14 @@ class StaleCapacityError extends Error {
   }
 }
 
+export const IDEMPOTENCY_LEASE_MS = 30_000;
+
 async function claimIdempotencyKey(
   prisma: PrismaClient,
   params: ExecuteBookingTxParams,
 ): Promise<{ claimed: true } | { claimed: false; outcome: BookingTxOutcome }> {
   const expiresAt = new Date(params.now.getTime() + 24 * 60 * 60 * 1_000);
+  const leaseExpiresAt = new Date(params.now.getTime() + IDEMPOTENCY_LEASE_MS);
   const pollDeadline = Date.now() + 2_500;
 
   while (Date.now() <= pollDeadline) {
@@ -80,6 +83,7 @@ async function claimIdempotencyKey(
           request_hash: params.requestHash,
           created_at: params.now,
           expires_at: expiresAt,
+          lease_expires_at: leaseExpiresAt,
         },
       });
       return { claimed: true };
@@ -91,7 +95,13 @@ async function claimIdempotencyKey(
       where: {
         partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },
       },
-      select: { request_hash: true, response_status: true, response_body: true, expires_at: true },
+      select: {
+        request_hash: true,
+        response_status: true,
+        response_body: true,
+        expires_at: true,
+        lease_expires_at: true,
+      },
     });
 
     if (!existing) {
@@ -105,6 +115,29 @@ async function claimIdempotencyKey(
           expires_at: { lte: params.now },
         },
       });
+      continue;
+    }
+    if (
+      existing.response_status === null &&
+      existing.lease_expires_at !== null &&
+      existing.lease_expires_at.getTime() <= params.now.getTime()
+    ) {
+      const reclaimed = await prisma.idempotency_key.updateMany({
+        where: {
+          partner_id: params.partnerId,
+          key: params.idempotencyKey,
+          response_status: null,
+          lease_expires_at: existing.lease_expires_at,
+        },
+        data: {
+          request_hash: params.requestHash,
+          lease_expires_at: new Date(params.now.getTime() + IDEMPOTENCY_LEASE_MS),
+          expires_at: expiresAt,
+        },
+      });
+      if (reclaimed.count === 1) {
+        return { claimed: true };
+      }
       continue;
     }
     if (existing.request_hash !== params.requestHash) {
@@ -313,6 +346,7 @@ export async function executeBookingTx(
                 response_status: 201,
                 response_body: responseBody as unknown as object,
                 shipment_id: shipment.id,
+                lease_expires_at: null,
               },
             });
 

@@ -189,8 +189,9 @@ model idempotency_key {
   response_status Int?      @db.SmallInt
   response_body   Json?
   shipment_id     BigInt?
-  created_at      DateTime  @db.Timestamptz
-  expires_at      DateTime  @db.Timestamptz
+  created_at       DateTime  @db.Timestamptz
+  expires_at       DateTime  @db.Timestamptz
+  lease_expires_at DateTime? @db.Timestamptz
 
   partner  partner   @relation(fields: [partner_id], references: [id])
   shipment shipment? @relation(fields: [shipment_id], references: [id])

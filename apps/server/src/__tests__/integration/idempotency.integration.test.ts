@@ -497,4 +497,97 @@ describe("Booking idempotency (FR-IDM-01..03, FR-TRF-03)", () => {
     );
     expect(counts.rows[0]).toEqual({ shipments: "1", reserved: 2 });
   });
+
+  it("TC-IDM-LEASE-01 [F2]: reclaims an expired pending idempotency claim via CAS and books exactly once", async () => {
+    const { comp, partnerA } = await setupSingleLane(10);
+    const body = {
+      originHub: "DHK",
+      destinationHub: "CTG",
+      zone: "CHILLED",
+      pallets: 2,
+      deliverBy: clock.plusMinutes(400).toISOString(),
+      externalRef: "EXT-LEASE-01",
+    };
+
+    const expiredLease = clock.plusMinutes(-1);
+    const futureExpiry = clock.plusMinutes(60 * 24);
+    await pool.query(
+      `INSERT INTO idempotency_key (partner_id, key, request_hash, created_at, expires_at, lease_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [partnerA.id, "key-lease-crashed", "stale-crashed-hash", clock.plusMinutes(-2), futureExpiry, expiredLease],
+    );
+
+    const retried = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-lease-crashed",
+      body,
+    });
+    expect(retried.status).toBe(201);
+
+    const replay = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-lease-crashed",
+      body,
+    });
+    expect(replay.status).toBe(201);
+    expect(replay.headers.get("x-idempotent-replay")).toBe("true");
+    expect(replay.json.id).toBe(retried.json.id);
+
+    const row = await pool.query<{ response_status: number | null; lease_expires_at: Date | null }>(
+      `SELECT response_status, lease_expires_at FROM idempotency_key WHERE partner_id = $1 AND key = $2`,
+      [partnerA.id, "key-lease-crashed"],
+    );
+    expect(row.rows[0]).toEqual({ response_status: 201, lease_expires_at: null });
+
+    const counts = await pool.query<{ shipments: string; reserved: number }>(
+      `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
+              (SELECT reserved FROM trip_compartment WHERE id = $1) AS reserved`,
+      [comp.id],
+    );
+    expect(counts.rows[0]).toEqual({ shipments: "1", reserved: 2 });
+  });
+
+  it("TC-IDM-LEASE-02 [F2]: active (unexpired) pending idempotency claim returns 409 IN_PROGRESS without double-booking", async () => {
+    const { comp, partnerA } = await setupSingleLane(10);
+    const body = {
+      originHub: "DHK",
+      destinationHub: "CTG",
+      zone: "CHILLED",
+      pallets: 2,
+      deliverBy: clock.plusMinutes(400).toISOString(),
+      externalRef: "EXT-LEASE-02",
+    };
+
+    const { computeBookingRequestHash } = await import("../../bookings/booking-request");
+    const hash = computeBookingRequestHash({
+      partnerId: partnerA.id,
+      originHub: "DHK",
+      destinationHub: "CTG",
+      zone: "CHILLED",
+      pallets: 2,
+      deliverBy: new Date(body.deliverBy),
+      externalRef: body.externalRef,
+    });
+
+    await pool.query(
+      `INSERT INTO idempotency_key (partner_id, key, request_hash, created_at, expires_at, lease_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [partnerA.id, "key-lease-active", hash, clock.now(), clock.plusMinutes(60 * 24), clock.plusMinutes(1)],
+    );
+
+    const res = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-lease-active",
+      body,
+    });
+    expect(res.status).toBe(409);
+    expect(res.json.code).toBe("IN_PROGRESS");
+
+    const counts = await pool.query<{ shipments: string; reserved: number }>(
+      `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
+              (SELECT reserved FROM trip_compartment WHERE id = $1) AS reserved`,
+      [comp.id],
+    );
+    expect(counts.rows[0]).toEqual({ shipments: "0", reserved: 0 });
+  });
 });

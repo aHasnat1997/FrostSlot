@@ -50,5 +50,6 @@ const defaultPool = createDbPool();
 const prisma = createPrismaClient(defaultPool);
 
 export { Pool, PrismaClient };
+export type * from "../prisma/generated/enums";
 export { seedDemoFleet, seedIfEmpty } from "./seed";
 export default prisma;
