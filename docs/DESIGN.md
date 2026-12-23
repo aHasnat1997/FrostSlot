@@ -169,12 +169,12 @@ All runtime data access in `apps/server/src` runs through `PrismaClient` (`@pris
 2. **LLM via LangChain** (`apps/server/src/rescue/ai/`) — Google Gemini when `GEMINI_API_KEY` is set, otherwise local Ollama (`qwen2.5:1.5b`) — can only reorder the validated `planKey`s and write one-sentence explanations.
 3. **Strict Zod + permutation guard** (`applyAdvisorSafely` in `@FrostSlot/domain`) rejects any extra fields, invented moves, unknown/duplicate/missing IDs, timeouts, or errors (including `429` quota limits) and falls back to `RULES`.
 4. **Human dispatcher approval** is mandatory (with explicit confirmation before approving any partial rescue).
-5. **PostgreSQL revalidation** checks capacity, health, and deadlines again under row locks inside one transaction when the decision executes.
+5. **PostgreSQL revalidation** checks capacity, health, and deadlines again by revalidating with conditional updates (compare-and-swap) in one transaction when the decision executes.
 
 Because the output schema contains only `rankedPlanIds` and optional `explanations` and moves are always copied verbatim from the deterministic planner, the model can never invent trucks, alter pallet counts, or create moves.
 
 ```text
-Deterministic planner -> LLM (Gemini / Ollama, reorder + explain) -> Zod + permutation guard -> Human approve -> Postgres revalidate under locks
+Deterministic planner -> LLM (Gemini / Ollama, reorder + explain) -> Zod + permutation guard -> Human approve -> Postgres revalidates with conditional updates (compare-and-swap) in one transaction
 ```
 
 ## For maintainers
