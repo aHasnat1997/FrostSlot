@@ -11328,3 +11328,736 @@ DEV_INCIDENTS=0
 - `bun run qa:mutations`: **12/12 CAUGHT**
 - Secret check (`! git grep -I -i "AIza" -- . ':!git-log.md'`) & raw-SQL check: **PASS** (0 matches)
 - All Docker stacks stopped and cleaned; working tree clean (`git status --short` empty).
+
+---
+
+## User (2026-12-23T04:47:36Z)
+
+<USER_REQUEST>
+Run bun run qa:concurrency
+$ bun run --cwd apps/server vitest run src/__tests__/concurrency --reporter=verbose
+RUN v4.1.8 /home/runner/work/FrostSlot/FrostSlot/apps/server
+× src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-01 [FR-INV-02, NFR-PERF-01, NFR-PERF-02]: 500 concurrent 1-pallet bookings on 10 slots -> 10x201, 490x409, no 5xx, p95 < 1s (10 runs) 1929ms
+→ expected 1425.487387 to be less than 1000
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-02 [FR-BKG-02, FR-BKG-03]: 20 concurrent 6-pallet bookings on 20 slots over 2 trucks -> 3 succeed, 2 free (10 runs) 4863ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-03 [FR-IDM-03]: 20 concurrent bookings with same key -> one shipment and 20 identical 201s (10 runs) 4946ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-04 [FR-IDM-04]: 20 concurrent alerts with same eventId -> one alert, one outbox, one incident (10 runs) 4129ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-12 [FR-IDM-01]: 20 concurrent bookings with different keys and same externalRef -> 1x201, 19x409 DUPLICATE_EXTERNAL_REF (10 runs) 4229ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-05 [FR-DSP-03]: two concurrent approvals on same version -> one 200, one 409 VERSION_CONFLICT (10 runs) 4541ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-06 [FR-INV-02, FR-DSP-02]: competing rescue approvals on 2 shared SCHEDULED compartments racing 20 bookings -> no oversell, no deadlock (10 runs) 6191ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-11 [FR-DSP-03, FR-AUD-01]: 20 managers approving across plans at once -> 1x200, 19x409, 20 contiguous audit rows (10 runs) 4895ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-13 [FR-DSP-04, FR-AUD-01]: 20 concurrent overrides before pickup -> 1x200, 19x409, contiguous audit rows (10 runs) 4759ms
+stdout | src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-14 [FR-DSP-03, NFR-PERF-01]: 100 concurrent managers approving at once -> 1x200, 99x409, zero 5xx, p95 < 2s (D1)
+[TC-CON-14] total=100 p50Ms=216.13ms p95Ms=336.17ms maxMs=341.29ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-14 [FR-DSP-03, NFR-PERF-01]: 100 concurrent managers approving at once -> 1x200, 99x409, zero 5xx, p95 < 2s (D1) 767ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-07 [FR-BKG-02]: 200 concurrent bookings where naive ETA candidate order differs from id order -> zero deadlocks (10 runs) 8127ms
+✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-08 [FR-BKG-02, FR-BKG-03]: concurrent mixed pallet sizes (1, 2, 3, 6) leave zero partial placements (10 runs) 3736ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+FAIL src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-01 [FR-INV-02, NFR-PERF-01, NFR-PERF-02]: 500 concurrent 1-pallet bookings on 10 slots -> 10x201, 490x409, no 5xx, p95 < 1s (10 runs)
+AssertionError: expected 1425.487387 to be less than 1000
+❯ src/__tests__/concurrency/concurrency.test.ts:138:29
+136| expect(okCount).toBe(10);
+Test Files 1 failed (1)
+137| expect(conflictCount).toBe(490);
+138| expect(summary.p95Ms).toBeLessThan(1_000);
+| ^
+139|
+Tests 1 failed | 11 passed (12)
+140| await assertInvariants(pool);
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+Start at 04:35:34
+Duration 54.26s (transform 388ms, setup 0ms, import 334ms, tests 53.78s, environment 0ms)
+error: "vitest" exited with code 1
+error: script "qa:concurrency" exited with code 1
+Error: Process completed with exit code 1.
+0s
+0s
+0s
+Run bun run qa:report
+$ bun run packages/qa/scripts/generate-qa-report.ts
+Generated /home/runner/work/FrostSlot/FrostSlot/packages/qa/reports/QA-REPORT.md
+1s
+Run actions/upload-artifact@v4
+(node:7256) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Multiple search paths detected. Calculating the least common ancestor of all paths
+The least common ancestor is /home/runner/work/FrostSlot/FrostSlot. This will be the root directory of the artifact
+With the provided path, there will be 3 files uploaded
+Artifact name is valid!
+Root directory input is valid!
+Beginning upload of artifact content to blob storage
+(node:7256) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+Uploaded bytes 3502
+Finished uploading artifact content to blob storage!
+SHA256 digest of uploaded artifact zip is ff08fe9da8a7fecb5dcb75eb6ce1cfee3d3d084b83545ac1945cf5c549f275c3
+Finalizing artifact upload
+Artifact frostslot-qa-artifacts.zip successfully finalized. Artifact ID 17626722597
+Artifact frostslot-qa-artifacts has been successfully uploaded! Final size is 3502 bytes. Artifact ID is 17626722597
+Artifact download URL: https://github.com/aHasnat1997/FrostSlot/actions/runs/51248074397/artifacts/17626722597
+1s
+0s
+0s
+0s
+Footer
+© 2026 GitHub, Inc.
+Footer navigation
+[Terms](https://docs.github.com/site-policy/github-terms/github-terms-of-service)
+[Privacy](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement)
+[Security](https://github.com/security)
+[Status](https://www.githubstatus.com/)
+[Community](https://github.community/)
+[Docs](https://docs.github.com/)
+[Contact](https://support.github.com/?tags=dotcom-footer)
+Manage cookies
+Do not share my personal information
+
+-----------------
+
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-23T10:47:36+06:00.
+
+The user's current state is as follows:
+Active Document: /home/hasnat/My_Projects/My_Work/FrostSlot/git-log.md (LANGUAGE_UNSPECIFIED)
+Cursor is on line: 11331
+</ADDITIONAL_METADATA>
+
+## Assistant (2026-12-23T04:47:37Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-23T04:47:49Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-23T04:48:10Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+
+## Assistant (2026-12-23T04:48:32Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-23T04:49:17Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-23T04:49:24Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-23T04:49:36Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `run_command`
+
+## Assistant (2026-12-23T04:49:52Z · gemini-helium-high)
+
+Waiting for `bun run qa:concurrency` (`task-3670`) to finish so I can inspect the new `TC-CON-01 x10` latency numbers and then run `qa:integration`, `qa:mutations`, `qa:unit`, and `check-types`.
+
+## Assistant (2026-12-23T04:50:10Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+- `run_command`
+
+## Assistant (2026-12-23T04:50:25Z · gemini-helium-high)
+
+Waiting for `qa:integration`, `qa:mutations`, `qa:unit`, and `check-types` (`task-3675`) to finish so I can check all test results alongside the new `TC-CON-01 x10` numbers (`p50Max=306.86ms p95Max=314.10ms maxLatency=314.15ms`).
+
+## Assistant (2026-12-23T04:51:07Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T04:51:16Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T04:51:22Z · gemini-helium-high)
+
+**Tool calls:**
+- `enter_plan_mode`
+
+## Assistant (2026-12-23T04:51:30Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T04:51:43Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-23T04:51:50Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-23T04:52:19Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-23T04:52:29Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T04:52:43Z · gemini-helium-high)
+
+Waiting for `bun run qa:concurrency` (`task-3696`) to finish so I can compare `[TC-CON-01 x10]` with the single in-semaphore `checkFastSoldOut` call against `p95Max=314.10ms`.
+
+## Assistant (2026-12-23T04:52:58Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-23T04:53:05Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T04:53:16Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+
+## Assistant (2026-12-23T04:53:24Z · gemini-helium-high)
+
+Fixed the `TC-CON-01` p95 latency regression without weakening any test or assertion (`41bbede`).
+
+### Root Cause
+In [bookings.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.service.ts), all 500 concurrent requests entered `this.semaphore.withPermit` (width 20) and ran `resolvePartnerAndLane` (2 Prisma queries with joins) + `checkRateLimit` **before** checking Redis `avail:{lane}:{zone} === "0"`. Even after the 10 slots filled, the remaining ~480 losers still issued ~960 PostgreSQL queries in 24 serialized batches, pushing `p95` to `1425.49ms` on the 2-vCPU CI runner.
+
+### Changes (`41bbede`)
+- [redis.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/common/redis.service.ts):
+  - Added `checkFastSoldOut(laneCode, zone, idempotencyKey)` — single pipelined round-trip (`GET avail:{lane}:{zone}` + `EXISTS idem:seen:{key}`), returning `true` only when `avail === "0"` and `seen === 0` so retries (`TC-IDM-02`, `TC-IDM-03`) still fall through to PostgreSQL. Fails open (`false`) if Redis is unavailable.
+  - Added `recordBookingCreated(idempotencyKey, soldOutTarget?)` — single atomic `MULTI` setting `idem:seen:{key} = "1"` (`EX 86400`) and, when the booking takes the last free slot, `avail:{lane}:{zone} = "0"` (`EX ttlSec`).
+- [booking-executor.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/booking-executor.ts): returns `soldOut: totalFreeOnLane - params.pallets <= 0` on `{ kind: "created" }` and arms Redis sold-out cache in `processBookingJob` when `outcome.soldOut` is true.
+- [bookings.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.service.ts): short-circuits via `checkFastSoldOut` both before and immediately inside `this.semaphore.withPermit` (before `resolvePartnerAndLane`), calls `recordBookingCreated` on `case "created"`, and keeps step 4 intact so mutation `M9` remains caught by `TC-TRF-05`.
+
+### `TC-CON-01 x10` Latency (local, same test unchanged)
+| Variant | `p50Max` | `p95Max` | `maxLatency` | `observedMaxInFlight` |
+|---|---:|---:|---:|---:|
+| Before F3 baseline | `510.64ms` | `595.67ms` | `598.47ms` | `500` |
+| After F3 (pre-fix) | `384.47ms` | `468.41ms` | `472.49ms` | `500` |
+| Inside-semaphore check only (A/B) | `355.77ms` | `362.59ms` | `363.88ms` | `500` |
+| **Kept: outer + inside-semaphore check** | **`306.86ms`** | **`314.10ms`** | **`314.15ms`** | **`500`** |
+
+The 480-loser tail collapsed to ~7ms above `p50Max` (`306.86ms` → `314.15ms`). Keeping the outer check was `48.49ms` faster than the inside-only check (`314.10ms` vs `362.59ms`).
+
+### Verification (exact state committed in `41bbede`)
+- `bun run qa:concurrency`: **12/12 PASS** (`[TC-CON-01 x10] p50Max=306.86ms p95Max=314.10ms maxLatency=314.15ms observedMaxInFlight=500`, `[TC-CON-14] total=100 p50Ms=68.80ms p95Ms=98.87ms maxMs=101.44ms`)
+- `bun run qa:integration`: **58/58 PASS** (9/9 files, incl. `TC-IDM-02`, `TC-IDM-03`, `TC-TRF-01..05`, `TC-PLN-PERF-01 p50Ms=80.05ms p95Ms=83.65ms maxMs=109.3ms`)
+- `bun run qa:mutations`: **12/12 CAUGHT** (incl. `M3`, `M9`)
+- `bun run qa:unit`: **domain 16/16**, **server 21/21**, **web 33/33** PASS
+- `NX_DAEMON=false bun run check-types -- --output-style=stream`: **6/6 projects PASS**
+- Secret check (`! git grep -I -i "AIza" -- . ':!git-log.md'`) & raw-SQL check: **PASS**
+- `compose.test.yml` stopped; working tree clean (`git status --short` empty, `git-log.md` untouched).
+
+---
+
+## User (2026-12-23T06:59:38Z)
+
+<USER_REQUEST>
+Last fixes before submission. TDD, one commit each, real output, don't touch git-log.md.
+
+F2b: In claimIdempotencyKey, check request_hash BEFORE the expired-lease reclaim (different payload -> 422 KEY_REUSED even if the lease expired). Never overwrite request_hash on reclaim. Add lease_expires_at to the WHERE of the final idempotency_key update so only the current lease holder can finalize. Tests: expired claim + different payload -> 422; same payload -> books once.
+
+F7: The fast sold-out check (checkFastSoldOut, commit 41bbede) must never reject a retry of an already-booked key. Before throwing INSUFFICIENT_CAPACITY from the fast path, look up idempotency_key by (partner_id, key) in Postgres (PK lookup); if a stored response exists, replay it. Tests: async-path booking, then lane sold out, then sync retry with the same key -> 201 replay; Redis idem:seen marker missing -> still 201 replay.
+
+F6: README "AI agents used": add "Claude (code review and prompts)". Replace "revalidates under locks" (README.md line ~89, docs/DESIGN.md line ~177) with "revalidates with conditional updates (compare-and-swap) in one transaction". Mention the async AI re-rank (RULES first, AI re-rank within seconds) in the README P3 row.
+
+Then run check-types, qa:unit, qa:integration, qa:concurrency, qa:mutations and paste summary lines. Merge to main.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-23T12:59:38+06:00.
+</ADDITIONAL_METADATA>
+
+## Assistant (2026-12-23T06:59:38Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `read_file`
+- `run_command`
+
+## Assistant (2026-12-23T06:59:53Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-23T07:01:01Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-23T07:01:09Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-23T07:01:19Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:01:31Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-23T07:01:46Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:01:56Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+
+## Assistant (2026-12-23T07:02:01Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-23T07:02:11Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:02:18Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-23T07:02:28Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:02:43Z · gemini-helium-high)
+
+Waiting for `qa:concurrency` (`task-3744`) to finish so I can check `TC-CON-01 x10` latency and commit `[F7]`.
+
+## Assistant (2026-12-23T07:03:06Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:03:15Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+- `update_steps`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-23T07:03:27Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:03:37Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `run_command`
+
+## Assistant (2026-12-23T07:03:47Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-23T07:03:51Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:04:05Z · gemini-helium-high)
+
+Waiting for the full verification suite (`check-types`, `qa:unit`, `qa:integration`, `qa:concurrency`, `qa:mutations`, secret check, and raw-SQL check) in `task-3762` to finish before amending/committing the TS cast fix on `[F7]` and merging `development` into `main`.
+
+## Assistant (2026-12-23T07:05:09Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:05:14Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:05:22Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `run_command`
+
+## Assistant (2026-12-23T07:05:28Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:05:34Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:05:40Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:05:46Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:23:00Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+
+## Assistant (2026-12-23T07:23:06Z · gemini-helium-high)
+
+Completed **F2b**, **F7**, and **F6** (strict TDD, one commit each, `git-log.md` untouched), ran the full verification suite, and merged `development` into local `main` (`5b305d6`).
+
+### Commits (merged to `main`)
+- `cb7a880` `fix(bookings): enforce request_hash before lease reclaim and CAS finalize [F2b]`
+- `442114b` `fix(bookings): replay stored idempotency key from Postgres before fast sold-out 409 [F7]`
+- `00117b8` `docs(readme): credit Claude, document CAS revalidation and async AI rerank [F6]`
+- `5b305d6` `fix(bookings): cast JsonValue response_body via unknown [F7]`
+
+---
+
+### Changes
+- **F2b** ([booking-executor.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/booking-executor.ts), [bookings.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.service.ts), [mutations.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/packages/qa/mutations/mutations.ts)):
+  - Checks `request_hash` **before** expired-lease reclaim so a mismatched payload returns `422 KEY_REUSED` even after lease expiry, and never overwrites `request_hash` on reclaim.
+  - Finalizes `idempotency_key` with `updateMany` conditioned on `response_status: null` and `lease_expires_at: claim.leaseExpiresAt` (throwing `LeaseLostError` without deleting another holder's row), and scopes cleanup `deleteMany` to the same `lease_expires_at`.
+  - Removed the `if (!isExpiredPending)` bypass around `request_hash` mismatch in `bookings.service.ts`.
+  - Updated `M3` target to match the new `updateMany` block.
+  - **TDD red→green:** `TC-IDM-LEASE-03` failed first (`expected 201 to be 422`); after fix, `idempotency.integration.test.ts` passed **11/11** (`TC-IDM-LEASE-01..03`).
+- **F7** ([bookings.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.service.ts), [worker-runtime.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/alerts/worker-runtime.ts)):
+  - Added `lookupStoredIdempotencyOnSoldOut` (partner ID + PK lookup on `idempotency_key`) inside the single in-semaphore `checkFastSoldOut` path so stored responses always replay `201` (`X-Idempotent-Replay: true`) and mismatched payloads return `422 KEY_REUSED` even when Redis `idem:seen` is missing or the original booking went through the async queue.
+  - Warmed `idem:seen:<key>` (`EX 86400`, fail-open) in `bookingWorker` after `201` async bookings.
+  - Fixed `stored.response_body as unknown as BookingResponse` cast (`5b305d6`) flagged by `check-types`.
+  - **TDD red→green:** `TC-IDM-SOLD-01` and `TC-IDM-SOLD-02` both failed first (`expected 409 to be 201`); after fix, both passed.
+- **F6** ([README.md](file:///home/hasnat/My_Projects/My_Work/FrostSlot/README.md), [DESIGN.md](file:///home/hasnat/My_Projects/My_Work/FrostSlot/docs/DESIGN.md)):
+  - Added `Claude (code review and prompts)` under **AI Agent(s) Used** in `README.md`.
+  - Replaced `"revalidates under locks"` / `"under row locks"` / `"revalidate under locks"` with `"revalidates with conditional updates (compare-and-swap) in one transaction"` across `README.md` and `docs/DESIGN.md` (0 leftover matches).
+  - Documented the async AI re-rank (`RULES` immediately, background AI re-rank within seconds via CAS and Socket.IO `plans:reranked`) in the `README.md` **P3** row.
+
+---
+
+### Full Verification Summary (exact state at `5b305d6`)
+- `NX_DAEMON=false bun run check-types -- --output-style=stream`: **6/6 projects PASS**
+- `bun run qa:unit`: **domain 16/16**, **server 21/21**, **web 33/33** PASS
+- `bun run qa:integration`: **61/61 PASS** (9/9 files; `[TC-PLN-PERF-01] runs=50 p50Ms=78.97ms p95Ms=104.07ms maxMs=134.46ms`)
+- `bun run qa:concurrency`: **12/12 PASS** (`[TC-CON-01 x10] p50Max=329.46ms p95Max=353.33ms maxLatency=354.16ms observedMaxInFlight=500`, `[TC-CON-14] total=100 p50Ms=63.00ms p95Ms=94.92ms maxMs=96.95ms`)
+- `bun run qa:mutations`: **12/12 CAUGHT** (`M1`, `M3..M13`)
+- Secret check (`! git grep -I -i "AIza" -- . ':!git-log.md'`) & raw-SQL check: **PASS** (0 matches)
+- `compose.test.yml` stopped; working tree clean; local `docs/Candidate-Facing Technical Assignment-5.pdf` intact.
+
+---
+
+### Merge Note
+- Local `main` fast-forwarded cleanly to `5b305d6` (`git status --short` empty).
+- `origin/main` has two older GitHub PR merge commits (`5c97d94` PR #3, `5172434` PR #4) whose contents are already on `development`, and I did not push or force-push. You can push `development` and merge via a GitHub PR, or handle `origin/main` directly when you push.
+
+---
+
+## User (2026-12-23T07:25:35Z)
+
+<USER_REQUEST>
+> git pull --tags origin main
+From https://github.com/aHasnat1997/FrostSlot
+ * branch            main       -> FETCH_HEAD
+hint: You have divergent branches and need to specify how to reconcile them.
+hint: You can do so by running one of the following commands sometime before
+hint: your next pull:
+hint:
+hint:   git config pull.rebase false  # merge
+hint:   git config pull.rebase true   # rebase
+hint:   git config pull.ff only       # fast-forward only
+hint:
+hint: You can replace "git config" with "git config --global" to set a default
+hint: preference for all repositories. You can also pass --rebase, --no-rebase,
+hint: or --ff-only on the command line to override the configured default per
+hint: invocation.
+fatal: Need to specify how to reconcile divergent branches.
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-23T13:25:35+06:00.
+
+The user has uploaded 1 image(s):
+- /home/hasnat/.gemini/antigravity/brain/f5d67964-f977-4c92-99a7-30476876c3ef/.user_uploaded/media_1798010727170_fafb29d9.png
+You can embed this image in an artifact if you need the USER to review it.
+</ADDITIONAL_METADATA>
+
+## Assistant (2026-12-23T07:25:35Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:25:45Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-23T07:25:55Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:26:09Z · gemini-helium-high)
+
+Reconciled the divergent branches by merging `origin/main` (`e9c7662`, PR #5 merge commit with zero file diff against `41bbede`) into local `main`:
+
+- **Merge commit:** `ae50df3` (`Merge remote-tracking branch 'origin/main'`)
+- **File diff vs `5b305d6`:** empty (identical verified tree)
+- **Working tree:** clean (`git status --short` empty; `git-log.md` and `docs/Candidate-Facing Technical Assignment-5.pdf` untouched)
+
+Local `main` is now cleanly ahead of `origin/main` (`ae50df3` contains `cb7a880`, `442114b`, `00117b8`, `5b305d6`, and `e9c7662`). I did not push — you can run `git push origin main` (or click Sync in VS Code) normally now.
+
+*(Tip: to avoid this prompt in future pulls, you can set `git config pull.rebase false`.)*
+
+---
+
+## User (2026-12-23T07:30:14Z)
+
+<USER_REQUEST>
+Run bun run qa:concurrency
+  bun run qa:concurrency
+  shell: /usr/bin/bash -e {0}
+  env:
+    CI: true
+    NX_DAEMON: false
+    TEST_DATABASE_URL: ***127.0.0.1:5433/frostslot_test
+    TEST_REDIS_URL: redis://127.0.0.1:6380
+    DATABASE_URL: ***127.0.0.1:5433/frostslot_test
+    REDIS_URL: redis://127.0.0.1:6380
+$ bun run --cwd apps/server vitest run src/__tests__/concurrency --reporter=verbose
+ RUN  v4.1.8 /home/runner/work/FrostSlot/FrostSlot/apps/server
+ × src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-01 [FR-INV-02, NFR-PERF-01, NFR-PERF-02]: 500 concurrent 1-pallet bookings on 10 slots -> 10x201, 490x409, no 5xx, p95 < 1s (10 runs) 1620ms
+   → expected 1141.633128 to be less than 1000
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-02 [FR-BKG-02, FR-BKG-03]: 20 concurrent 6-pallet bookings on 20 slots over 2 trucks -> 3 succeed, 2 free (10 runs) 5099ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-03 [FR-IDM-03]: 20 concurrent bookings with same key -> one shipment and 20 identical 201s (10 runs) 4919ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-04 [FR-IDM-04]: 20 concurrent alerts with same eventId -> one alert, one outbox, one incident (10 runs) 4199ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-12 [FR-IDM-01]: 20 concurrent bookings with different keys and same externalRef -> 1x201, 19x409 DUPLICATE_EXTERNAL_REF (10 runs) 4355ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-05 [FR-DSP-03]: two concurrent approvals on same version -> one 200, one 409 VERSION_CONFLICT (10 runs) 4658ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-06 [FR-INV-02, FR-DSP-02]: competing rescue approvals on 2 shared SCHEDULED compartments racing 20 bookings -> no oversell, no deadlock (10 runs) 6295ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-11 [FR-DSP-03, FR-AUD-01]: 20 managers approving across plans at once -> 1x200, 19x409, 20 contiguous audit rows (10 runs) 4871ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-13 [FR-DSP-04, FR-AUD-01]: 20 concurrent overrides before pickup -> 1x200, 19x409, contiguous audit rows (10 runs) 4824ms
+stdout | src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-14 [FR-DSP-03, NFR-PERF-01]: 100 concurrent managers approving at once -> 1x200, 99x409, zero 5xx, p95 < 2s (D1)
+[TC-CON-14] total=100 p50Ms=239.33ms p95Ms=338.23ms maxMs=344.43ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-14 [FR-DSP-03, NFR-PERF-01]: 100 concurrent managers approving at once -> 1x200, 99x409, zero 5xx, p95 < 2s (D1) 778ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-07 [FR-BKG-02]: 200 concurrent bookings where naive ETA candidate order differs from id order -> zero deadlocks (10 runs) 7581ms
+ ✓ src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-08 [FR-BKG-02, FR-BKG-03]: concurrent mixed pallet sizes (1, 2, 3, 6) leave zero partial placements (10 runs) 3872ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/__tests__/concurrency/concurrency.test.ts > Concurrency & capacity invariants (FR-INV-02, FR-BKG-02..03, FR-IDM-03..04, FR-DSP-03, NFR-PERF-01..02) > TC-CON-01 [FR-INV-02, NFR-PERF-01, NFR-PERF-02]: 500 concurrent 1-pallet bookings on 10 slots -> 10x201, 490x409, no 5xx, p95 < 1s (10 runs)
+AssertionError: expected 1141.633128 to be less than 1000
+ ❯ src/__tests__/concurrency/concurrency.test.ts:138:29
+    136|       expect(okCount).toBe(10);
+    137|       expect(conflictCount).toBe(490);
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 passed (12)
+   Start at  07:28:03
+   Duration  54.27s (transform 419ms, setup 0ms, import 354ms, tests 53.76s, environment 0ms)
+    138|       expect(summary.p95Ms).toBeLessThan(1_000);
+       |                             ^
+    139|
+    140|       await assertInvariants(pool);
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+error: "vitest" exited with code 1
+error: script "qa:concurrency" exited with code 1
+Error: Process completed with exit code 1.
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-23T13:30:14+06:00.
+</ADDITIONAL_METADATA>
+
+## Assistant (2026-12-23T07:30:14Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-23T07:31:32Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `read_file`
+- `read_file`
+
+## Assistant (2026-12-23T07:31:39Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+- `edit_file`
+- `edit_file`
+- `edit_file`
+
+## Assistant (2026-12-23T07:31:52Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+- `run_command`
+
+## Assistant (2026-12-23T07:32:07Z · gemini-helium-high)
+
+Waiting for `bun run qa:concurrency` (`task-3807`) to finish so I can check the new `[TC-CON-01 x10]` latency numbers.
+
+## Assistant (2026-12-23T07:32:25Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:32:31Z · gemini-helium-high)
+
+**Tool calls:**
+- `enter_plan_mode`
+
+## Assistant (2026-12-23T07:32:41Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:33:31Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:33:55Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `read_file`
+
+## Assistant (2026-12-23T07:34:10Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-23T07:34:44Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-23T07:34:52Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:35:07Z · gemini-helium-high)
+
+Waiting for `bun run qa:concurrency` (`task-3827`) to finish so I can check `[TC-CON-01 x10]` latency after `DatabaseService.onModuleInit` warmup.
+
+## Assistant (2026-12-23T07:35:23Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:35:39Z · gemini-helium-high)
+
+**Tool calls:**
+- `enter_plan_mode`
+
+## Assistant (2026-12-23T07:35:48Z · gemini-4-neon-high)
+
+**Tool calls:**
+- `exit_plan_mode`
+
+## Assistant (2026-12-23T07:36:15Z · gemini-helium-high)
+
+**Tool calls:**
+- `edit_file`
+
+## Assistant (2026-12-23T07:36:22Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:36:36Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+
+## Assistant (2026-12-23T07:36:56Z · gemini-helium-high)
+
+Waiting for the full verification suite (`task-3843`) to finish so I can inspect the exact numbers, commit on `main`, and tear down `compose.test.yml`.
+
+## Assistant (2026-12-23T07:38:07Z · gemini-helium-high)
+
+**Tool calls:**
+- `run_command`
+- `run_command`
+
+## Assistant (2026-12-23T07:38:15Z · gemini-helium-high)
+
+**Tool calls:**
+- `update_steps`
+
+## Assistant (2026-12-23T07:38:20Z · gemini-helium-high)
+
+Fixed the `TC-CON-01` cold-start and sold-out surge bottleneck on `main` (`6351423`) without weakening any test or assertion.
+
+### Root Cause (confirmed by 4-run profiling)
+On the CI failure (`1141.63ms` vs `1000ms`), **Run #1** was paying three avoidable costs:
+1. Cold `pg.Pool` (0 open connections) + uninitialized Prisma 7 WASM query compiler on the first 20 concurrent bookings (`run=1 p95=785.9ms` vs `run=4 p95=233.1ms` locally).
+2. `lookupStoredIdempotencyOnSoldOut` ran **2 sequential Prisma queries** (`partner.findUnique` + `idempotency_key.findUnique`) per loser (~960 queries for ~480 losers).
+3. All 10 winners read `totalFreeOnLane = 10` before updating, so none armed `avail = "0"` in Redis until a later wave failed; winners also awaited an extra `recordBookingCreated` Redis `MULTI` for `idem:seen` (redundant once `F7` checks Postgres directly).
+
+### Changes (`6351423`)
+- [database.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/common/database.service.ts): Implemented fail-open `OnModuleInit` that pre-warms `min(PG_POOL_MAX, BOOKING_CONCURRENCY_LIMIT)` PostgreSQL pool connections and runs a no-op booking-hot-path Prisma `$transaction` using impossible IDs (`-1`, `-1n`, `"__warmup__"`).
+- [booking-executor.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/booking-executor.ts): Switched `tx.trip_compartment.updateMany` to `updateManyAndReturn` (`RETURNING id, capacity, reserved`) so winner #10 detects `totalFreeAfter <= 0` immediately; removed the jitter sleep on `attempt === 1` of `StaleCapacityError`.
+- [bookings.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/bookings/bookings.service.ts): Collapsed `lookupStoredIdempotencyOnSoldOut` to **1 Prisma query** (`idempotency_key.findFirst` joining `partner`), used a single `getAvailability` Redis `GET`, and called `setSoldOut` only when `outcome.soldOut` is `true` (keeping step 4 intact for mutation `M9`).
+- [redis.service.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/common/redis.service.ts) & [worker-runtime.ts](file:///home/hasnat/My_Projects/My_Work/FrostSlot/apps/server/src/alerts/worker-runtime.ts): Removed the now-unused `checkFastSoldOut`, `recordBookingCreated`, and `idem:seen` writes.
+
+### Measurements (real output)
+- **Standalone 4-run profiler (Run #1 cold start):**
+  - Before warmup: `run=1 winMax=585.1ms p50=726.7ms p95=785.9ms`
+  - After warmup:  `run=1 winMax=457.0ms p50=597.5ms p95=661.3ms` (`-125ms` on Run #1; `run=4 p95=247.3ms`)
+- **`qa:concurrency` `[TC-CON-01 x10]` (10 runs):**
+  - Before (`5b305d6`): `p50Max=329.46ms p95Max=353.33ms maxLatency=354.16ms observedMaxInFlight=500`
+  - After (`6351423`):  **`p50Max=285.02ms p95Max=322.10ms maxLatency=322.75ms observedMaxInFlight=500`**
+
+### Full Verification Summary (`6351423`)
+- `NX_DAEMON=false bun run check-types -- --output-style=stream`: **6/6 projects PASS**
+- `bun run qa:unit`: **domain 16/16**, **server 21/21**, **web 33/33** PASS
+- `bun run qa:integration`: **61/61 PASS** (`[TC-PLN-PERF-01] runs=50 p50Ms=79.11ms p95Ms=103.63ms maxMs=107.58ms`)
+- `bun run qa:concurrency`: **12/12 PASS** (`[TC-CON-01 x10] p50Max=285.02ms p95Max=322.10ms maxLatency=322.75ms`, `[TC-CON-14] total=100 p50Ms=70.34ms p95Ms=99.19ms maxMs=101.15ms`)
+- `bun run qa:mutations`: **12/12 CAUGHT** (`M1`, `M3..M13`)
+- Secret check (`! git grep -I -i "AIza" -- . ':!git-log.md'`) & raw-SQL check: **PASS** (0 matches)
+- `compose.test.yml` stopped; working tree clean (`git-log.md` untouched).
+
+Commit `6351423` is on local `main` (not pushed yet). Run `git push origin main` to re-run CI.
