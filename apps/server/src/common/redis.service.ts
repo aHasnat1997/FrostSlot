@@ -81,62 +81,6 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
-  /**
-   * Single-round-trip sold-out check that skips previously seen idempotency keys
-   * so retries (`TC-IDM-02`, `TC-IDM-03`) always fall through to PostgreSQL.
-   * Fail-open (`false`) when Redis is unreachable. NEVER grants capacity.
-   */
-  async checkFastSoldOut(
-    laneCode: string,
-    zone: string,
-    idempotencyKey: string,
-  ): Promise<boolean> {
-    if (!(await this.ensureReady())) {
-      return false;
-    }
-    try {
-      const results = await this.client
-        .pipeline()
-        .get(`avail:${laneCode}:${zone}`)
-        .exists(`idem:seen:${idempotencyKey}`)
-        .exec();
-      const avail = results?.[0]?.[1];
-      const seen = results?.[1]?.[1];
-      return avail === "0" && seen === 0;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Atomically records a completed idempotency key marker and, when the booking
-   * exhausted the lane's last free slot, marks the lane+zone as sold out.
-   */
-  async recordBookingCreated(
-    idempotencyKey: string,
-    soldOutTarget?: { laneCode: string; zone: string; ttlSec: number },
-  ): Promise<void> {
-    if (!(await this.ensureReady())) {
-      return;
-    }
-    try {
-      const tx = this.client
-        .multi()
-        .set(`idem:seen:${idempotencyKey}`, "1", "EX", 86_400);
-      if (soldOutTarget) {
-        tx.set(
-          `avail:${soldOutTarget.laneCode}:${soldOutTarget.zone}`,
-          "0",
-          "EX",
-          soldOutTarget.ttlSec,
-        );
-      }
-      await tx.exec();
-    } catch {
-      // Fail-open cache write.
-    }
-  }
-
   /** Marks a lane+zone as sold out in Redis with a short TTL (`AVAIL_CACHE_TTL_SEC`). */
   async setSoldOut(
     laneCode: string,

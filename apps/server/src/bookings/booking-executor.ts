@@ -269,9 +269,13 @@ export async function executeBookingTx(
                   : 0,
             );
 
+            const freeAfterById = new Map<string, number>();
+            for (const row of rows) {
+              freeAfterById.set(row.id.toString(), Math.max(0, row.capacity - row.reserved));
+            }
             for (const alloc of sortedAllocs) {
               const meta = versionById.get(alloc.compartmentId)!;
-              const updated = await tx.trip_compartment.updateMany({
+              const updated = await tx.trip_compartment.updateManyAndReturn({
                 where: {
                   id: BigInt(alloc.compartmentId),
                   health: "HEALTHY",
@@ -281,10 +285,17 @@ export async function executeBookingTx(
                   reserved: { increment: alloc.pallets },
                   version: { increment: 1 },
                 },
+                select: { id: true, capacity: true, reserved: true },
               });
-              if (updated.count !== 1) {
+              if (updated.length !== 1) {
                 throw new StaleCapacityError();
               }
+              const post = updated[0]!;
+              freeAfterById.set(post.id.toString(), Math.max(0, post.capacity - post.reserved));
+            }
+            let totalFreeAfter = 0;
+            for (const free of freeAfterById.values()) {
+              totalFreeAfter += free;
             }
 
             const shipment = await tx.shipment.create({
@@ -369,7 +380,7 @@ export async function executeBookingTx(
             return {
               kind: "created",
               body: responseBody,
-              soldOut: totalFreeOnLane - params.pallets <= 0,
+              soldOut: totalFreeAfter <= 0,
             };
           },
           { isolationLevel: "ReadCommitted", maxWait: 10_000, timeout: 15_000 },
@@ -399,7 +410,9 @@ export async function executeBookingTx(
         }
         if (err instanceof StaleCapacityError) {
           if (attempt < maxAttempts) {
-            await new Promise<void>((r) => setTimeout(r, 1 + Math.floor(Math.random() * 4)));
+            if (attempt >= 2) {
+              await new Promise<void>((r) => setTimeout(r, 1 + Math.floor(Math.random() * 4)));
+            }
             continue;
           }
           return { kind: "contention" };

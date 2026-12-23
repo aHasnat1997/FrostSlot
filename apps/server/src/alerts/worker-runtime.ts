@@ -282,11 +282,6 @@ export class FrostSlotWorkerRuntime {
             }
           },
         });
-        if (res.status === 201 && !res.replay && this.redisQueueConn?.status === "ready") {
-          await this.redisQueueConn
-            .set(`idem:seen:${job.data.idempotencyKey}`, "1", "EX", 86_400)
-            .catch(() => {});
-        }
         await publishEvent({
           type: "booking:async_result",
           clientId: res.clientId,

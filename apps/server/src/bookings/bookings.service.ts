@@ -210,28 +210,26 @@ export class BookingsService implements OnModuleDestroy {
         ? numericId
         : null;
 
-    const partner =
-      validNumericId !== null
-        ? await this.db.prisma.partner.findFirst({
-            where: { OR: [{ code: req.partnerHeader }, { id: validNumericId }] },
-            select: { id: true },
-          })
-        : await this.db.prisma.partner.findUnique({
-            where: { code: req.partnerHeader },
-            select: { id: true },
-          });
-    if (!partner) return null;
-
-    const stored = await this.db.prisma.idempotency_key.findUnique({
+    const stored = await this.db.prisma.idempotency_key.findFirst({
       where: {
-        partner_id_key: { partner_id: partner.id, key: req.idempotencyKey },
+        key: req.idempotencyKey,
+        expires_at: { gt: now },
+        partner:
+          validNumericId !== null
+            ? { OR: [{ code: req.partnerHeader }, { id: validNumericId }] }
+            : { code: req.partnerHeader },
       },
-      select: { request_hash: true, response_status: true, response_body: true, expires_at: true },
+      select: {
+        partner_id: true,
+        request_hash: true,
+        response_status: true,
+        response_body: true,
+      },
     });
-    if (!stored || stored.expires_at.getTime() <= now.getTime()) return null;
+    if (!stored) return null;
 
     const requestHash = computeBookingRequestHash({
-      partnerId: partner.id,
+      partnerId: stored.partner_id,
       originHub: req.originHub,
       destinationHub: req.destinationHub,
       zone: req.zone,
@@ -263,7 +261,7 @@ export class BookingsService implements OnModuleDestroy {
     // first 20 requests fill the compartment and populate Redis sold-out cache
     // while keeping PG pool lookups bounded under 500-way bursts.
     return this.semaphore.withPermit(async () => {
-      if (await this.redis.checkFastSoldOut(req.laneCode, req.zone, req.idempotencyKey)) {
+      if ((await this.redis.getAvailability(req.laneCode, req.zone)) === "0") {
         const replayed = await this.lookupStoredIdempotencyOnSoldOut(req, now);
         if (replayed) return replayed;
         throw new ConflictException({
@@ -355,12 +353,9 @@ export class BookingsService implements OnModuleDestroy {
 
       switch (outcome.kind) {
         case "created":
-          await this.redis.recordBookingCreated(
-            req.idempotencyKey,
-            outcome.soldOut
-              ? { laneCode: req.laneCode, zone: req.zone, ttlSec: env.AVAIL_CACHE_TTL_SEC }
-              : undefined,
-          );
+          if (outcome.soldOut) {
+            await this.redis.setSoldOut(req.laneCode, req.zone, env.AVAIL_CACHE_TTL_SEC);
+          }
           void this.redis.publishRealtimeEvent({
             type: "booking:created",
             payload: { shipmentCode: outcome.body.code, zone: outcome.body.zone, pallets: outcome.body.pallets },
