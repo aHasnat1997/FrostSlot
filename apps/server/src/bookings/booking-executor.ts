@@ -66,12 +66,18 @@ class StaleCapacityError extends Error {
   }
 }
 
+class LeaseLostError extends Error {
+  constructor() {
+    super("Idempotency lease lost to another request");
+  }
+}
+
 export const IDEMPOTENCY_LEASE_MS = 30_000;
 
 async function claimIdempotencyKey(
   prisma: PrismaClient,
   params: ExecuteBookingTxParams,
-): Promise<{ claimed: true } | { claimed: false; outcome: BookingTxOutcome }> {
+): Promise<{ claimed: true; leaseExpiresAt: Date } | { claimed: false; outcome: BookingTxOutcome }> {
   const expiresAt = new Date(params.now.getTime() + 24 * 60 * 60 * 1_000);
   const leaseExpiresAt = new Date(params.now.getTime() + IDEMPOTENCY_LEASE_MS);
   const pollDeadline = Date.now() + 2_500;
@@ -88,7 +94,7 @@ async function claimIdempotencyKey(
           lease_expires_at: leaseExpiresAt,
         },
       });
-      return { claimed: true };
+      return { claimed: true, leaseExpiresAt };
     } catch (err) {
       if (!isPrismaUniqueViolation(err)) throw err;
     }
@@ -119,29 +125,6 @@ async function claimIdempotencyKey(
       });
       continue;
     }
-    if (
-      existing.response_status === null &&
-      existing.lease_expires_at !== null &&
-      existing.lease_expires_at.getTime() <= params.now.getTime()
-    ) {
-      const reclaimed = await prisma.idempotency_key.updateMany({
-        where: {
-          partner_id: params.partnerId,
-          key: params.idempotencyKey,
-          response_status: null,
-          lease_expires_at: existing.lease_expires_at,
-        },
-        data: {
-          request_hash: params.requestHash,
-          lease_expires_at: new Date(params.now.getTime() + IDEMPOTENCY_LEASE_MS),
-          expires_at: expiresAt,
-        },
-      });
-      if (reclaimed.count === 1) {
-        return { claimed: true };
-      }
-      continue;
-    }
     if (existing.request_hash !== params.requestHash) {
       return { claimed: false, outcome: { kind: "key_reused" } };
     }
@@ -154,6 +137,29 @@ async function claimIdempotencyKey(
           body: existing.response_body as unknown as BookingResponse,
         },
       };
+    }
+    if (
+      existing.response_status === null &&
+      existing.lease_expires_at !== null &&
+      existing.lease_expires_at.getTime() <= params.now.getTime()
+    ) {
+      const newLeaseExpiresAt = new Date(params.now.getTime() + IDEMPOTENCY_LEASE_MS);
+      const reclaimed = await prisma.idempotency_key.updateMany({
+        where: {
+          partner_id: params.partnerId,
+          key: params.idempotencyKey,
+          response_status: null,
+          lease_expires_at: existing.lease_expires_at,
+        },
+        data: {
+          lease_expires_at: newLeaseExpiresAt,
+          expires_at: expiresAt,
+        },
+      });
+      if (reclaimed.count === 1) {
+        return { claimed: true, leaseExpiresAt: newLeaseExpiresAt };
+      }
+      continue;
     }
 
     // Pending claim from a concurrent identical request (`TC-CON-03`); wait briefly.
@@ -342,9 +348,12 @@ export async function executeBookingTx(
               },
             });
 
-            await tx.idempotency_key.update({
+            const finalized = await tx.idempotency_key.updateMany({
               where: {
-                partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },
+                partner_id: params.partnerId,
+                key: params.idempotencyKey,
+                response_status: null,
+                lease_expires_at: claim.leaseExpiresAt,
               },
               data: {
                 response_status: 201,
@@ -353,6 +362,9 @@ export async function executeBookingTx(
                 lease_expires_at: null,
               },
             });
+            if (finalized.count !== 1) {
+              throw new LeaseLostError();
+            }
 
             return {
               kind: "created",
@@ -368,6 +380,23 @@ export async function executeBookingTx(
         }
         return outcome;
       } catch (err) {
+        if (err instanceof LeaseLostError) {
+          releaseClaim = false;
+          const current = await prisma.idempotency_key.findUnique({
+            where: {
+              partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },
+            },
+            select: { response_status: true, response_body: true },
+          });
+          if (current && current.response_status !== null && current.response_body !== null) {
+            return {
+              kind: "replay",
+              status: current.response_status,
+              body: current.response_body as unknown as BookingResponse,
+            };
+          }
+          return { kind: "in_progress" };
+        }
         if (err instanceof StaleCapacityError) {
           if (attempt < maxAttempts) {
             await new Promise<void>((r) => setTimeout(r, 1 + Math.floor(Math.random() * 4)));
@@ -393,6 +422,7 @@ export async function executeBookingTx(
             partner_id: params.partnerId,
             key: params.idempotencyKey,
             response_status: null,
+            lease_expires_at: claim.leaseExpiresAt,
           },
         })
         .catch(() => {});

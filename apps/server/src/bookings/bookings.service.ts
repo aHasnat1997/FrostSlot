@@ -262,24 +262,18 @@ export class BookingsService implements OnModuleDestroy {
       ).idempotency_keys?.[0];
 
       if (stored) {
-        const isExpiredPending =
-          stored.response_status === null &&
-          stored.lease_expires_at !== null &&
-          stored.lease_expires_at.getTime() <= now.getTime();
-        if (!isExpiredPending) {
-          if (stored.request_hash !== requestHash) {
-            throw new UnprocessableEntityException({
-              code: "KEY_REUSED",
-              message: "Idempotency-Key was already used with a different request payload",
-            });
-          }
-          if (stored.response_status !== null && stored.response_body !== null) {
-            return {
-              status: stored.response_status,
-              replay: true,
-              body: stored.response_body as BookingResponse,
-            };
-          }
+        if (stored.request_hash !== requestHash) {
+          throw new UnprocessableEntityException({
+            code: "KEY_REUSED",
+            message: "Idempotency-Key was already used with a different request payload",
+          });
+        }
+        if (stored.response_status !== null && stored.response_body !== null) {
+          return {
+            status: stored.response_status,
+            replay: true,
+            body: stored.response_body as BookingResponse,
+          };
         }
       }
 

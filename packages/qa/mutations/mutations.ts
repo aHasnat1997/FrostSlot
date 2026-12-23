@@ -58,7 +58,7 @@ export const MUTATIONS: MutationSpec[] = [
       },
       {
         file: "apps/server/src/bookings/booking-executor.ts",
-        target: "            await tx.idempotency_key.update({\n              where: {\n                partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },\n              },\n              data: {\n                response_status: 201,\n                response_body: responseBody as unknown as object,\n                shipment_id: shipment.id,\n                lease_expires_at: null,\n              },\n            });",
+        target: "            const finalized = await tx.idempotency_key.updateMany({\n              where: {\n                partner_id: params.partnerId,\n                key: params.idempotencyKey,\n                response_status: null,\n                lease_expires_at: claim.leaseExpiresAt,\n              },\n              data: {\n                response_status: 201,\n                response_body: responseBody as unknown as object,\n                shipment_id: shipment.id,\n                lease_expires_at: null,\n              },\n            });\n            if (finalized.count !== 1) {\n              throw new LeaseLostError();\n            }",
         replacement: "            // M3: skip storing idempotency response",
       },
     ],

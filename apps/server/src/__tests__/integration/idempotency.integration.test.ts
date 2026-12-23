@@ -498,7 +498,7 @@ describe("Booking idempotency (FR-IDM-01..03, FR-TRF-03)", () => {
     expect(counts.rows[0]).toEqual({ shipments: "1", reserved: 2 });
   });
 
-  it("TC-IDM-LEASE-01 [F2]: reclaims an expired pending idempotency claim via CAS and books exactly once", async () => {
+  it("TC-IDM-LEASE-01 [F2, F2b]: reclaims an expired pending idempotency claim with matching request_hash via CAS and books exactly once", async () => {
     const { comp, partnerA } = await setupSingleLane(10);
     const body = {
       originHub: "DHK",
@@ -509,12 +509,23 @@ describe("Booking idempotency (FR-IDM-01..03, FR-TRF-03)", () => {
       externalRef: "EXT-LEASE-01",
     };
 
+    const { computeBookingRequestHash } = await import("../../bookings/booking-request");
+    const matchingHash = computeBookingRequestHash({
+      partnerId: partnerA.id,
+      originHub: "DHK",
+      destinationHub: "CTG",
+      zone: "CHILLED",
+      pallets: 2,
+      deliverBy: new Date(body.deliverBy),
+      externalRef: body.externalRef,
+    });
+
     const expiredLease = clock.plusMinutes(-1);
     const futureExpiry = clock.plusMinutes(60 * 24);
     await pool.query(
       `INSERT INTO idempotency_key (partner_id, key, request_hash, created_at, expires_at, lease_expires_at)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [partnerA.id, "key-lease-crashed", "stale-crashed-hash", clock.plusMinutes(-2), futureExpiry, expiredLease],
+      [partnerA.id, "key-lease-crashed", matchingHash, clock.plusMinutes(-2), futureExpiry, expiredLease],
     );
 
     const retried = await postBooking({
@@ -582,6 +593,52 @@ describe("Booking idempotency (FR-IDM-01..03, FR-TRF-03)", () => {
     });
     expect(res.status).toBe(409);
     expect(res.json.code).toBe("IN_PROGRESS");
+
+    const counts = await pool.query<{ shipments: string; reserved: number }>(
+      `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
+              (SELECT reserved FROM trip_compartment WHERE id = $1) AS reserved`,
+      [comp.id],
+    );
+    expect(counts.rows[0]).toEqual({ shipments: "0", reserved: 0 });
+  });
+
+  it("TC-IDM-LEASE-03 [F2b]: expired pending claim with different payload returns 422 KEY_REUSED and never overwrites request_hash", async () => {
+    const { comp, partnerA } = await setupSingleLane(10);
+    const body = {
+      originHub: "DHK",
+      destinationHub: "CTG",
+      zone: "CHILLED",
+      pallets: 2,
+      deliverBy: clock.plusMinutes(400).toISOString(),
+      externalRef: "EXT-LEASE-03",
+    };
+
+    await pool.query(
+      `INSERT INTO idempotency_key (partner_id, key, request_hash, created_at, expires_at, lease_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        partnerA.id,
+        "key-lease-mismatch",
+        "different-payload-hash",
+        clock.plusMinutes(-2),
+        clock.plusMinutes(60 * 24),
+        clock.plusMinutes(-1),
+      ],
+    );
+
+    const res = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-lease-mismatch",
+      body,
+    });
+    expect(res.status).toBe(422);
+    expect(res.json.code).toBe("KEY_REUSED");
+
+    const row = await pool.query<{ request_hash: string; response_status: number | null }>(
+      `SELECT request_hash, response_status FROM idempotency_key WHERE partner_id = $1 AND key = $2`,
+      [partnerA.id, "key-lease-mismatch"],
+    );
+    expect(row.rows[0]).toEqual({ request_hash: "different-payload-hash", response_status: null });
 
     const counts = await pool.query<{ shipments: string; reserved: number }>(
       `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
