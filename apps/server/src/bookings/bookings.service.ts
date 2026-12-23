@@ -199,23 +199,73 @@ export class BookingsService implements OnModuleDestroy {
     await this.redis.invalidateAvailability(laneCode, zone);
   }
 
+  private async lookupStoredIdempotencyOnSoldOut(
+    req: ReturnType<typeof parseBookingRequest>,
+    now: Date,
+  ): Promise<CreateBookingResult | null> {
+    const isNumeric = /^\d+$/.test(req.partnerHeader);
+    const numericId = isNumeric ? Number(req.partnerHeader) : null;
+    const validNumericId =
+      numericId !== null && Number.isSafeInteger(numericId) && numericId <= 2_147_483_647
+        ? numericId
+        : null;
+
+    const partner =
+      validNumericId !== null
+        ? await this.db.prisma.partner.findFirst({
+            where: { OR: [{ code: req.partnerHeader }, { id: validNumericId }] },
+            select: { id: true },
+          })
+        : await this.db.prisma.partner.findUnique({
+            where: { code: req.partnerHeader },
+            select: { id: true },
+          });
+    if (!partner) return null;
+
+    const stored = await this.db.prisma.idempotency_key.findUnique({
+      where: {
+        partner_id_key: { partner_id: partner.id, key: req.idempotencyKey },
+      },
+      select: { request_hash: true, response_status: true, response_body: true, expires_at: true },
+    });
+    if (!stored || stored.expires_at.getTime() <= now.getTime()) return null;
+
+    const requestHash = computeBookingRequestHash({
+      partnerId: partner.id,
+      originHub: req.originHub,
+      destinationHub: req.destinationHub,
+      zone: req.zone,
+      pallets: req.pallets,
+      deliverBy: req.deliverBy,
+      externalRef: req.externalRef,
+    });
+    if (stored.request_hash !== requestHash) {
+      throw new UnprocessableEntityException({
+        code: "KEY_REUSED",
+        message: "Idempotency-Key was already used with a different request payload",
+      });
+    }
+    if (stored.response_status !== null && stored.response_body !== null) {
+      return {
+        status: stored.response_status,
+        replay: true,
+        body: stored.response_body as BookingResponse,
+      };
+    }
+    return null;
+  }
+
   async createBooking(input: CreateBookingInput): Promise<CreateBookingResult> {
     const req = parseBookingRequest(input);
     const now = this.clock.now();
 
-    if (await this.redis.checkFastSoldOut(req.laneCode, req.zone, req.idempotencyKey)) {
-      throw new ConflictException({
-        code: "INSUFFICIENT_CAPACITY",
-        message: `Lane ${req.laneCode} (${req.zone}) is currently sold out`,
-        requested: req.pallets,
-        available: 0,
-      });
-    }
-
-    // Single semaphore permit spans steps 2–5 so the first 20 requests fill the
-    // compartment and populate Redis sold-out cache before queued callers run.
+    // Single semaphore permit spans the fast sold-out check and steps 2–5 so the
+    // first 20 requests fill the compartment and populate Redis sold-out cache
+    // while keeping PG pool lookups bounded under 500-way bursts.
     return this.semaphore.withPermit(async () => {
       if (await this.redis.checkFastSoldOut(req.laneCode, req.zone, req.idempotencyKey)) {
+        const replayed = await this.lookupStoredIdempotencyOnSoldOut(req, now);
+        if (replayed) return replayed;
         throw new ConflictException({
           code: "INSUFFICIENT_CAPACITY",
           message: `Lane ${req.laneCode} (${req.zone}) is currently sold out`,

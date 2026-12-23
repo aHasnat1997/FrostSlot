@@ -647,4 +647,118 @@ describe("Booking idempotency (FR-IDM-01..03, FR-TRF-03)", () => {
     );
     expect(counts.rows[0]).toEqual({ shipments: "0", reserved: 0 });
   });
+
+  it("TC-IDM-SOLD-01 [F7]: async booking fills lane sold-out, then sync retry with same key replays 201 from Postgres", async () => {
+    const { comp, partnerA } = await setupSingleLane(2);
+    const { FrostSlotWorkerRuntime } = await import("../../alerts/worker-runtime");
+    const worker = new FrostSlotWorkerRuntime({
+      databaseUrl: TEST_DATABASE_URL,
+      redisUrl: TEST_REDIS_URL,
+      clock: () => clock.now(),
+      outboxPollMs: 40,
+      backoffMs: 40,
+    });
+    await worker.start();
+    try {
+      const body = {
+        originHub: "DHK",
+        destinationHub: "CTG",
+        zone: "CHILLED",
+        pallets: 2,
+        deliverBy: clock.plusMinutes(400).toISOString(),
+        externalRef: "EXT-SOLD-ASYNC-01",
+      };
+
+      const enqueued = await fetch(`${baseUrl}/api/bookings/async`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Partner-Id": partnerA.code,
+          "Idempotency-Key": "key-sold-async-01",
+        },
+        body: JSON.stringify(body),
+      });
+      expect(enqueued.status).toBe(202);
+
+      // Wait until worker commits the shipment and marks the lane sold out.
+      const deadline = Date.now() + 8_000;
+      let createdShipmentId: string | null = null;
+      while (Date.now() < deadline) {
+        const res = await pool.query<{ id: string }>(
+          `SELECT id::text AS id FROM shipment WHERE external_ref = 'EXT-SOLD-ASYNC-01' LIMIT 1`,
+        );
+        if (res.rows[0]) {
+          createdShipmentId = res.rows[0].id;
+          break;
+        }
+        await new Promise<void>((r) => setTimeout(r, 25));
+      }
+      expect(createdShipmentId).not.toBeNull();
+      await redis.set("avail:DHK-CTG:CHILLED", "0", 30);
+
+      const syncRetry = await postBooking({
+        partnerCode: partnerA.code,
+        idempotencyKey: "key-sold-async-01",
+        body,
+      });
+      expect(syncRetry.status).toBe(201);
+      expect(syncRetry.headers.get("x-idempotent-replay")).toBe("true");
+      expect(syncRetry.json.id).toBe(createdShipmentId);
+
+      const counts = await pool.query<{ shipments: string; reserved: number }>(
+        `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
+                (SELECT reserved FROM trip_compartment WHERE id = $1) AS reserved`,
+        [comp.id],
+      );
+      expect(counts.rows[0]).toEqual({ shipments: "1", reserved: 2 });
+    } finally {
+      await worker.stop().catch(() => {});
+    }
+  });
+
+  it("TC-IDM-SOLD-02 [F7]: when Redis idem:seen marker is missing on a sold-out lane, sync retry still replays 201 and different payload returns 422", async () => {
+    const { comp, partnerA } = await setupSingleLane(2);
+    const body = {
+      originHub: "DHK",
+      destinationHub: "CTG",
+      zone: "CHILLED",
+      pallets: 2,
+      deliverBy: clock.plusMinutes(400).toISOString(),
+      externalRef: "EXT-SOLD-SYNC-02",
+    };
+
+    const first = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-sold-sync-02",
+      body,
+    });
+    expect(first.status).toBe(201);
+
+    await redis.set("avail:DHK-CTG:CHILLED", "0", 30);
+    await redis.client.del("idem:seen:key-sold-sync-02");
+
+    const replay = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-sold-sync-02",
+      body,
+    });
+    expect(replay.status).toBe(201);
+    expect(replay.headers.get("x-idempotent-replay")).toBe("true");
+    expect(replay.json.id).toBe(first.json.id);
+
+    const mismatched = await postBooking({
+      partnerCode: partnerA.code,
+      idempotencyKey: "key-sold-sync-02",
+      body: { ...body, pallets: 1 },
+    });
+    expect(mismatched.status).toBe(422);
+    expect(mismatched.json.code).toBe("KEY_REUSED");
+
+    const counts = await pool.query<{ shipments: string; reserved: number }>(
+      `SELECT (SELECT COUNT(*) FROM shipment) AS shipments,
+              (SELECT reserved FROM trip_compartment WHERE id = $1) AS reserved`,
+      [comp.id],
+    );
+    expect(counts.rows[0]).toEqual({ shipments: "1", reserved: 2 });
+  });
 });
