@@ -203,9 +203,27 @@ export class BookingsService implements OnModuleDestroy {
     const req = parseBookingRequest(input);
     const now = this.clock.now();
 
+    if (await this.redis.checkFastSoldOut(req.laneCode, req.zone, req.idempotencyKey)) {
+      throw new ConflictException({
+        code: "INSUFFICIENT_CAPACITY",
+        message: `Lane ${req.laneCode} (${req.zone}) is currently sold out`,
+        requested: req.pallets,
+        available: 0,
+      });
+    }
+
     // Single semaphore permit spans steps 2–5 so the first 20 requests fill the
     // compartment and populate Redis sold-out cache before queued callers run.
     return this.semaphore.withPermit(async () => {
+      if (await this.redis.checkFastSoldOut(req.laneCode, req.zone, req.idempotencyKey)) {
+        throw new ConflictException({
+          code: "INSUFFICIENT_CAPACITY",
+          message: `Lane ${req.laneCode} (${req.zone}) is currently sold out`,
+          requested: req.pallets,
+          available: 0,
+        });
+      }
+
       const { partner, laneId } = await this.resolvePartnerAndLane(req, {
         key: req.idempotencyKey,
         now,
@@ -293,6 +311,12 @@ export class BookingsService implements OnModuleDestroy {
 
       switch (outcome.kind) {
         case "created":
+          await this.redis.recordBookingCreated(
+            req.idempotencyKey,
+            outcome.soldOut
+              ? { laneCode: req.laneCode, zone: req.zone, ttlSec: env.AVAIL_CACHE_TTL_SEC }
+              : undefined,
+          );
           void this.redis.publishRealtimeEvent({
             type: "booking:created",
             payload: { shipmentCode: outcome.body.code, zone: outcome.body.zone, pallets: outcome.body.pallets },

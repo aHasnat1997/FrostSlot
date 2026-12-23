@@ -25,7 +25,7 @@ export interface ExecuteBookingTxParams {
 }
 
 export type BookingTxOutcome =
-  | { kind: "created"; body: BookingResponse }
+  | { kind: "created"; body: BookingResponse; soldOut: boolean }
   | { kind: "replay"; status: number; body: BookingResponse }
   | { kind: "key_reused" }
   | { kind: "duplicate_ref"; externalRef: string }
@@ -354,7 +354,11 @@ export async function executeBookingTx(
               },
             });
 
-            return { kind: "created", body: responseBody };
+            return {
+              kind: "created",
+              body: responseBody,
+              soldOut: totalFreeOnLane - params.pallets <= 0,
+            };
           },
           { isolationLevel: "ReadCommitted", maxWait: 10_000, timeout: 15_000 },
         );
@@ -437,7 +441,18 @@ export async function processBookingJob(
 
   switch (outcome.kind) {
     case "created":
-      return { status: 201, replay: false, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: outcome.body as unknown as Record<string, unknown> };
+      if (outcome.soldOut && options.setSoldOut) {
+        await options.setSoldOut(payload.laneCode, payload.zone, env.AVAIL_CACHE_TTL_SEC);
+      }
+      return {
+        status: 201,
+        replay: false,
+        soldOut: outcome.soldOut,
+        clientId: payload.clientId,
+        laneCode: payload.laneCode,
+        zone: payload.zone,
+        body: outcome.body as unknown as Record<string, unknown>,
+      };
     case "replay":
       return { status: outcome.status, replay: true, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: outcome.body as unknown as Record<string, unknown> };
     case "key_reused":
