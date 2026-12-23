@@ -249,7 +249,7 @@ export class BookingsService implements OnModuleDestroy {
       return {
         status: stored.response_status,
         replay: true,
-        body: stored.response_body as BookingResponse,
+        body: stored.response_body as unknown as BookingResponse,
       };
     }
     return null;
@@ -322,7 +322,7 @@ export class BookingsService implements OnModuleDestroy {
           return {
             status: stored.response_status,
             replay: true,
-            body: stored.response_body as BookingResponse,
+            body: stored.response_body as unknown as BookingResponse,
           };
         }
       }
