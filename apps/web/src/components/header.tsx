@@ -4,7 +4,7 @@
  * Light/Dark pill switch, Reset demo button, and New booking primary button.
  */
 
-import { Plus, RotateCcw, Snowflake } from "lucide-react";
+import { Plus, Snowflake } from "lucide-react";
 import { NavLink } from "react-router";
 
 import { ModeToggle } from "@/components/mode-toggle";
@@ -22,13 +22,10 @@ const NAV_LINKS = [
  */
 export default function Header() {
   const openBookingDrawer = useConsoleStore((s) => s.openBookingDrawer);
-  const resetDemo = useConsoleStore((s) => s.resetDemo);
   const serverUnreachable = useConsoleStore((s) => s.serverUnreachable);
   const services = useConsoleStore((s) => s.services);
   const incidents = useConsoleStore((s) => s.incidents);
   const realtimeConnected = useConsoleStore((s) => s.realtimeConnected);
-  const rateLimitTokens = useConsoleStore((s) => s.rateLimitTokens);
-  const rateLimitMax = useConsoleStore((s) => s.rateLimitMax);
 
   const openIncidents = incidents.filter((i) => i.status !== "COMPLETED");
   const hasNoCapacity = openIncidents.some((i) => i.status === "NO_CAPACITY");
@@ -56,18 +53,33 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center gap-3 sm:gap-6">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
-              <Snowflake className="size-5" aria-hidden="true" />
-            </span>
-            <span className="font-heading text-[20px] leading-[28px] font-semibold tracking-tight text-ink">
-              FrostSlot
-            </span>
-          </div>
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 sm:px-6 sm:py-3">
+        {/* Row 1 (mobile): Brand */}
+        <div className="flex items-center gap-2 lg:order-1">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary sm:h-8 sm:w-8">
+            <Snowflake className="size-4 sm:size-5" aria-hidden="true" />
+          </span>
+          <span className="font-heading text-[18px] leading-[24px] font-semibold tracking-tight text-ink sm:text-[20px] sm:leading-[28px]">
+            FrostSlot
+          </span>
+        </div>
 
-          <nav aria-label="Primary" className="flex flex-wrap items-center gap-1.5">
+        {/* Row 1 (mobile right) / End (desktop): Controls */}
+        <div className="flex items-center gap-2 lg:order-3">
+          <ModeToggle />
+          <button
+            type="button"
+            onClick={openBookingDrawer}
+            className="inline-flex items-center justify-center gap-1 rounded-sm bg-primary px-2.5 py-1.5 text-[12px] leading-[16px] font-semibold whitespace-nowrap text-primary-foreground transition-colors duration-150 ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none sm:gap-1.5 sm:px-4 sm:py-2"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            <span>New booking</span>
+          </button>
+        </div>
+
+        {/* Row 2 (mobile): Single compact nav + unified status pill */}
+        <div className="flex w-full items-center justify-between gap-2 lg:order-2 lg:w-auto lg:flex-1 lg:justify-start lg:gap-4 lg:pl-4">
+          <nav aria-label="Primary" className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {NAV_LINKS.map((link) => (
               <NavLink
                 key={link.to}
@@ -75,7 +87,7 @@ export default function Header() {
                 end={link.end}
                 className={({ isActive }) =>
                   cn(
-                    "rounded-sm px-3 py-1.5 text-[12px] leading-[16px] font-semibold transition-colors duration-150 ease-out",
+                    "rounded-sm px-2 py-1 text-[12px] leading-[16px] font-semibold whitespace-nowrap transition-colors duration-150 ease-out sm:px-3 sm:py-1.5",
                     isActive
                       ? "border border-primary/30 bg-primary/10 text-primary"
                       : "text-muted-ink hover:bg-background hover:text-ink",
@@ -87,87 +99,57 @@ export default function Header() {
             ))}
           </nav>
 
-          <span
-            role="status"
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-sm border bg-surface px-2.5 py-0.5 text-[12px] leading-[16px] font-semibold whitespace-nowrap",
-              statusTone === "danger"
-                ? "border-danger/40 text-danger"
-                : statusTone === "warning"
-                  ? "border-warning/40 text-warning"
-                  : "border-success/40 text-success",
-            )}
-          >
+          <div className="flex min-w-0 items-center gap-2">
             <span
+              role="status"
+              title={
+                realtimeConnected
+                  ? `${statusLabel} · Live (Socket.IO)`
+                  : `${statusLabel} · Connecting`
+              }
               className={cn(
-                "inline-block h-2 w-2 shrink-0 rounded-full",
+                "inline-flex min-w-0 items-center gap-1.5 rounded-sm border bg-surface px-2 py-0.5 text-[11px] leading-[16px] font-semibold whitespace-nowrap sm:px-2.5 sm:text-[12px]",
                 statusTone === "danger"
-                  ? "bg-danger"
-                  : statusTone === "warning"
-                    ? "bg-warning"
-                    : "bg-success",
-              )}
-              aria-hidden="true"
-            />
-            <span>{statusLabel}</span>
-          </span>
-
-          <span
-            data-testid="realtime-status"
-            title="Socket.IO push connection (zero HTTP polling)"
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-sm border bg-surface px-2 py-0.5 text-[11px] leading-[16px] font-semibold whitespace-nowrap",
-              realtimeConnected
-                ? "border-primary/40 text-primary"
-                : "border-line text-muted-ink",
-            )}
-          >
-            <span
-              className={cn(
-                "inline-block h-1.5 w-1.5 shrink-0 rounded-full",
-                realtimeConnected ? "bg-primary" : "bg-muted-ink",
-              )}
-              aria-hidden="true"
-            />
-            <span>{realtimeConnected ? "Live (Socket.IO)" : "Connecting"}</span>
-          </span>
-
-          {rateLimitTokens !== null ? (
-            <span
-              data-testid="rate-limit-pill"
-              title="Per-browser Token Bucket (max 10, +1 token every 10s)"
-              className={cn(
-                "inline-flex items-center rounded-sm border bg-surface px-2 py-0.5 text-[11px] leading-[16px] font-semibold whitespace-nowrap tabular-nums",
-                rateLimitTokens === 0
                   ? "border-danger/40 text-danger"
-                  : rateLimitTokens <= 3
+                  : statusTone === "warning"
                     ? "border-warning/40 text-warning"
-                    : "border-line text-muted-ink",
+                    : "border-success/40 text-success",
               )}
             >
-              Tokens {rateLimitTokens}/{rateLimitMax}
+              <span
+                className={cn(
+                  "inline-block h-2 w-2 shrink-0 rounded-full",
+                  statusTone === "danger"
+                    ? "bg-danger"
+                    : statusTone === "warning"
+                      ? "bg-warning"
+                      : "bg-success",
+                )}
+                aria-hidden="true"
+              />
+              <span className="truncate">{statusLabel}</span>
             </span>
-          ) : null}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <ModeToggle />
-          <button
-            type="button"
-            onClick={resetDemo}
-            className="inline-flex items-center justify-center gap-1.5 rounded-sm border border-line bg-surface px-3 py-2 text-[12px] leading-[16px] font-semibold text-ink transition-colors duration-150 ease-out hover:bg-background focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none"
-          >
-            <RotateCcw className="size-3.5 text-muted-ink" aria-hidden="true" />
-            <span>Reset demo</span>
-          </button>
-          <button
-            type="button"
-            onClick={openBookingDrawer}
-            className="inline-flex items-center justify-center gap-1.5 rounded-sm bg-primary px-4 py-2 text-[12px] leading-[16px] font-semibold text-primary-foreground transition-colors duration-150 ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            <span>New booking</span>
-          </button>
+            <span
+              data-testid="realtime-status"
+              title="Socket.IO push connection (zero HTTP polling)"
+              className={cn(
+                "hidden items-center gap-1.5 rounded-sm border bg-surface px-2 py-0.5 text-[11px] leading-[16px] font-semibold whitespace-nowrap sm:inline-flex",
+                realtimeConnected
+                  ? "border-primary/40 text-primary"
+                  : "border-line text-muted-ink",
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-block h-1.5 w-1.5 shrink-0 rounded-full",
+                  realtimeConnected ? "bg-primary" : "bg-muted-ink",
+                )}
+                aria-hidden="true"
+              />
+              <span>{realtimeConnected ? "Live (Socket.IO)" : "Connecting"}</span>
+            </span>
+          </div>
         </div>
       </div>
     </header>

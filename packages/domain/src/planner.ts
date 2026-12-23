@@ -5,7 +5,12 @@
  * when full rescue is impossible (`TC-PLN-07`).
  */
 
-import type { CompartmentHealth, TripStatus, Zone } from "./allocation";
+import {
+  compareNumericIds,
+  type CompartmentHealth,
+  type TripStatus,
+  type Zone,
+} from "./allocation";
 
 export interface AtRiskAllocation {
   allocationId: string;
@@ -43,6 +48,7 @@ export interface RescuePlanDraft {
   planKey: string;
   strategy: RescueStrategy;
   advisor: "RULES" | "LLM";
+  advisorModel?: string;
   moves: RescueMoveDraft[];
   trucksUsed: string[];
   palletsTotal: number;
@@ -102,7 +108,7 @@ function buildTruckTotalsSignature(moves: RescueMoveDraft[]): string {
     byComp.set(m.toCompartmentId, (byComp.get(m.toCompartmentId) ?? 0) + m.pallets);
   }
   return [...byComp.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => compareNumericIds(a, b))
     .map(([compId, pallets]) => `${compId}:${pallets}`)
     .join("|");
 }
@@ -127,9 +133,9 @@ function buildPlanDraft(
     }
   }
   const merged = [...aggregatedMoves.values()].sort((a, b) => {
-    const allocDiff = a.fromAllocationId.localeCompare(b.fromAllocationId);
+    const allocDiff = compareNumericIds(a.fromAllocationId, b.fromAllocationId);
     if (allocDiff !== 0) return allocDiff;
-    return a.toCompartmentId.localeCompare(b.toCompartmentId);
+    return compareNumericIds(a.toCompartmentId, b.toCompartmentId);
   });
 
   const palletsPlaced = merged.reduce((sum, m) => sum + m.pallets, 0);
@@ -226,7 +232,7 @@ function runGreedy(
 
   const orderedAllocs = [...input.allocations].sort((a, b) => {
     const diff = a.deliverBy.getTime() - b.deliverBy.getTime();
-    return diff !== 0 ? diff : a.allocationId.localeCompare(b.allocationId);
+    return diff !== 0 ? diff : compareNumericIds(a.allocationId, b.allocationId);
   });
 
   const moves: RescueMoveDraft[] = [];
@@ -240,13 +246,13 @@ function runGreedy(
           if (xfer !== 0) return xfer;
           const eta = a.eta.getTime() - b.eta.getTime();
           if (eta !== 0) return eta;
-          return a.id.localeCompare(b.id);
+          return compareNumericIds(a.id, b.id);
         }
         const freeDiff = (freeMap.get(b.id) ?? 0) - (freeMap.get(a.id) ?? 0);
         if (freeDiff !== 0) return freeDiff;
         const xfer = a.transferMinutes - b.transferMinutes;
         if (xfer !== 0) return xfer;
-        return a.id.localeCompare(b.id);
+        return compareNumericIds(a.id, b.id);
       });
 
     for (const cand of eligible) {
@@ -291,7 +297,7 @@ function runBalanced(
 
   const orderedAllocs = [...input.allocations].sort((a, b) => {
     const diff = a.deliverBy.getTime() - b.deliverBy.getTime();
-    return diff !== 0 ? diff : a.allocationId.localeCompare(b.allocationId);
+    return diff !== 0 ? diff : compareNumericIds(a.allocationId, b.allocationId);
   });
 
   const moves: RescueMoveDraft[] = [];
@@ -304,7 +310,7 @@ function runBalanced(
         if (freeDiff !== 0) return freeDiff;
         const xfer = b.transferMinutes - a.transferMinutes;
         if (xfer !== 0) return xfer;
-        return a.id.localeCompare(b.id);
+        return compareNumericIds(a.id, b.id);
       });
 
     while (remaining > 0) {

@@ -39,7 +39,11 @@ export class BookingsController {
       }
       return result.body;
     } catch (err) {
-      if (err instanceof HttpException && err.getStatus() === HttpStatus.TOO_MANY_REQUESTS) {
+      if (
+        err instanceof HttpException &&
+        (err.getStatus() === HttpStatus.TOO_MANY_REQUESTS ||
+          err.getStatus() === HttpStatus.SERVICE_UNAVAILABLE)
+      ) {
         const payload = err.getResponse() as { retryAfter?: number };
         res.setHeader("Retry-After", String(payload?.retryAfter ?? 1));
       }
@@ -68,7 +72,11 @@ export class BookingsController {
         body,
       });
     } catch (err) {
-      if (err instanceof HttpException && err.getStatus() === HttpStatus.TOO_MANY_REQUESTS) {
+      if (
+        err instanceof HttpException &&
+        (err.getStatus() === HttpStatus.TOO_MANY_REQUESTS ||
+          err.getStatus() === HttpStatus.SERVICE_UNAVAILABLE)
+      ) {
         const payload = err.getResponse() as { retryAfter?: number };
         res.setHeader("Retry-After", String(payload?.retryAfter ?? 1));
       }

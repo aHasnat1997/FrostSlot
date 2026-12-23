@@ -120,6 +120,10 @@ export interface RescuePlan {
   strandedPallets: number;
   /** Human-readable rationale for this ranking. */
   explanation: string;
+  /** Advisor type (`RULES` or `LLM`). */
+  advisor?: "RULES" | "LLM";
+  /** Optional provider/model identifier (e.g. `gemini/gemini-3.8-flash`). */
+  advisorModel?: string | null;
 }
 
 /** An active or completed disruption incident on a single truck compartment. */
@@ -211,6 +215,8 @@ export interface BookingOutcome {
     | "RATE_LIMITED";
   /** HTTP-equivalent status code for operator clarity. */
   httpStatus: number;
+  /** Optional custom banner title overriding `HTTP · KIND`. */
+  title?: string;
   /** Exact user-facing status message rendered inside `role="status"`. */
   message: string;
   /** Optional Retry-After seconds for 429 rate-limited responses. */
@@ -229,7 +235,8 @@ export interface DecisionOutcome {
     | "OVERRIDDEN"
     | "PICKED_UP"
     | "ALREADY_PICKED_UP"
-    | "REPLANNED";
+    | "REPLANNED"
+    | "PRECONDITION";
   /** Short badge text (e.g., `Approved`, `Conflict`). */
   label: string;
   /** Detailed operator message rendered inside `role="status"`. */
@@ -264,6 +271,30 @@ export interface FleetMetrics {
   failedCompartments: number;
   /** Human-readable labels of failed compartments (e.g., `TRK-03 chilled`). */
   failedCompartmentLabels: string[];
+}
+
+/** Structured metrics card rendered after running the 200-request flash surge (U8). */
+export interface FlashSurgeResult {
+  requests: number;
+  succeeded201: number;
+  rejected409: number;
+  rateLimited429: number;
+  errors5xx: number;
+  oversold: number;
+  p95Ms: number;
+  laneReserved: number;
+  laneCapacity: number;
+  fleetReserved: number;
+  fleetCapacity: number;
+}
+
+/** Live PostgreSQL integrity check counts returned by `/api/console/invariants` (U13). */
+export interface ConsoleInvariants {
+  ok: boolean;
+  oversold: number;
+  duplicateBookings: number;
+  auditGaps: number;
+  checkedAt: string;
 }
 
 /** Health status for one backend infrastructure service (FR-UI-04). */

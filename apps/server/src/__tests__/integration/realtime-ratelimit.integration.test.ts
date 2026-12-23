@@ -1,7 +1,7 @@
 /**
  * Integration tests for:
- * - TC-TB-01: Per-browser atomic Redis Lua Token Bucket (max=10, cost=1, +1/10s, fail-open)
  * - TC-ASYNC-01: BullMQ async booking queue (POST /api/bookings/async -> 202 -> zero oversell)
+ * - TC-ASYNC-02: Async booking worker writes Redis sold-out cache using AVAIL_CACHE_TTL_SEC
  * - TC-RT-01: Socket.IO real-time push updates (zero HTTP polling)
  */
 
@@ -17,13 +17,12 @@ import {
   TEST_DATABASE_URL,
   TEST_REDIS_URL,
   TestClock,
-  withServiceDown,
 } from "@FrostSlot/qa";
 import type { Pool } from "pg";
 import { io as ioClient, type Socket } from "socket.io-client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-describe("Realtime Socket.IO, Token Bucket & Async Booking Queue", () => {
+describe("Realtime Socket.IO & Async Booking Queue", () => {
   let pool: Pool;
   let redis: RedisInspector;
   let bookingQueue: QueueInspector;
@@ -78,68 +77,6 @@ describe("Realtime Socket.IO, Token Bucket & Async Booking Queue", () => {
     await worker?.stop().catch(() => {});
     worker = null;
     await assertInvariants(pool);
-  });
-
-  it("TC-TB-01 [FR-TRF-01, NFR-REL-01]: per-browser Token Bucket allows 10 requests, rejects #11 with 429, refills +1/10s capped at 10, isolates clients, and fails open without Redis", async () => {
-    const clientA = "browser-client-A";
-    const clientB = "browser-client-B";
-
-    // Drain 10 tokens for client A.
-    for (let i = 1; i <= 10; i++) {
-      const res = await fetch(`${baseUrl}/api/trucks`, {
-        headers: { "X-Client-Id": clientA },
-      });
-      expect(res.status).toBe(200);
-      expect(res.headers.get("x-ratelimit-limit")).toBe("10");
-      expect(res.headers.get("x-ratelimit-remaining")).toBe(String(10 - i));
-    }
-
-    // 11th request must be rejected with 429 + Retry-After.
-    const blocked = await fetch(`${baseUrl}/api/trucks`, {
-      headers: { "X-Client-Id": clientA },
-    });
-    expect(blocked.status).toBe(429);
-    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
-    expect(blocked.headers.get("x-ratelimit-remaining")).toBe("0");
-
-    // Client B has an independent bucket of 10 tokens.
-    const otherClient = await fetch(`${baseUrl}/api/trucks`, {
-      headers: { "X-Client-Id": clientB },
-    });
-    expect(otherClient.status).toBe(200);
-    expect(otherClient.headers.get("x-ratelimit-remaining")).toBe("9");
-
-    // Advance clock by 10s -> exactly +1 token refills.
-    await fetch(`${baseUrl}/api/test/clock`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ set: new Date(Date.parse(clock.iso()) + 10_000).toISOString() }),
-    });
-    const afterOneRefill = await fetch(`${baseUrl}/api/trucks`, {
-      headers: { "X-Client-Id": clientA },
-    });
-    expect(afterOneRefill.status).toBe(200);
-    expect(afterOneRefill.headers.get("x-ratelimit-remaining")).toBe("0");
-
-    // Advance clock by 300s (30 refill intervals) -> strictly capped at 10 (9 left after 1 spend).
-    await fetch(`${baseUrl}/api/test/clock`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ set: new Date(Date.parse(clock.iso()) + 310_000).toISOString() }),
-    });
-    const afterCap = await fetch(`${baseUrl}/api/trucks`, {
-      headers: { "X-Client-Id": clientA },
-    });
-    expect(afterCap.status).toBe(200);
-    expect(afterCap.headers.get("x-ratelimit-remaining")).toBe("9");
-
-    // Fail-open when Redis is stopped.
-    await withServiceDown("test-redis", async () => {
-      const failOpenRes = await fetch(`${baseUrl}/api/trucks`, {
-        headers: { "X-Client-Id": clientA },
-      });
-      expect(failOpenRes.status).toBe(200);
-    });
   });
 
   it("TC-ASYNC-01 [FR-BKG-01, FR-INV-02]: POST /api/bookings/async returns 202 and BullMQ worker fulfills atomically with zero oversell", async () => {
@@ -205,6 +142,84 @@ describe("Realtime Socket.IO, Token Bucket & Async Booking Queue", () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 25));
     }
     throw new Error("Timed out waiting for BullMQ async booking worker to drain");
+  });
+
+  it("TC-ASYNC-02 [FR-TRF-02, FR-INV-02]: async booking worker sets Redis sold-out cache using AVAIL_CACHE_TTL_SEC when lane hits 0 free", async () => {
+    const prevTtl = process.env.AVAIL_CACHE_TTL_SEC;
+    process.env.AVAIL_CACHE_TTL_SEC = "15";
+    const { env } = await import("@FrostSlot/env/server");
+    const mutableEnv = env as { AVAIL_CACHE_TTL_SEC: number };
+    const origEnvTtl = mutableEnv.AVAIL_CACHE_TTL_SEC;
+    mutableEnv.AVAIL_CACHE_TTL_SEC = 15;
+
+    try {
+      const origin = await factory.createHub({ code: "DHK" });
+      const dest = await factory.createHub({ code: "CTG" });
+      const lane = await factory.createLane(origin.id, dest.id);
+      const partner = await factory.createPartner({ code: "PARTNER-ASYNC-SO", rateLimitPerSec: 100 });
+      const trk = await factory.createTruck("TRK-ASYNC-SO");
+      const trip = await factory.createTrip({ truckId: trk.id, laneId: lane.id });
+      const comp = await factory.createCompartment({
+        tripId: trip.id,
+        laneId: lane.id,
+        zone: "CHILLED",
+        capacity: 1,
+        reserved: 0,
+      });
+      await factory.createShipmentWithAllocation({
+        partnerId: partner.id,
+        externalRef: "EXT-ASYNC-SO-FILL",
+        compartment: comp,
+        pallets: 1,
+      });
+
+      const { FrostSlotWorkerRuntime } = await import("../../alerts/worker-runtime");
+      worker = new FrostSlotWorkerRuntime({
+        databaseUrl: TEST_DATABASE_URL,
+        redisUrl: TEST_REDIS_URL,
+        clock: () => clock.now(),
+        outboxPollMs: 40,
+        backoffMs: 40,
+      });
+      await worker.start();
+
+      const res = await fetch(`${baseUrl}/api/bookings/async`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Partner-Id": partner.code,
+          "Idempotency-Key": "async-so-1",
+        },
+        body: JSON.stringify({
+          originHub: "DHK",
+          destinationHub: "CTG",
+          zone: "CHILLED",
+          pallets: 1,
+          deliverBy: new Date(Date.parse(clock.iso()) + 600 * 60_000).toISOString(),
+          externalRef: "EXT-ASYNC-SO-1",
+        }),
+      });
+      expect(res.status).toBe(202);
+
+      const deadline = Date.now() + 5_000;
+      let cached: string | null = null;
+      while (Date.now() < deadline) {
+        cached = await redis.get("avail:DHK-CTG:CHILLED");
+        if (cached === "0") break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      }
+      expect(cached).toBe("0");
+      const ttl = await redis.client.ttl("avail:DHK-CTG:CHILLED");
+      expect(ttl).toBeGreaterThan(2);
+      expect(ttl).toBeLessThanOrEqual(15);
+    } finally {
+      mutableEnv.AVAIL_CACHE_TTL_SEC = origEnvTtl;
+      if (prevTtl === undefined) {
+        delete process.env.AVAIL_CACHE_TTL_SEC;
+      } else {
+        process.env.AVAIL_CACHE_TTL_SEC = prevTtl;
+      }
+    }
   });
 
   it("TC-RT-01 [FR-UI-01]: Socket.IO client receives initial console:snapshot and live push on booking without polling", async () => {

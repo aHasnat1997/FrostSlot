@@ -1,7 +1,7 @@
 /**
  * Real-host load benchmark measuring actual observed throughput and latency
  * across FrostSlot's edge-shedding and peak-queue layers:
- * 1. Atomic Redis Lua Token Bucket `429` shedding
+ * 1. Per-partner Redis rate-limit `429` shedding (`FR-TRF-01`)
  * 2. Redis sold-out cache `409` fast-path rejection
  * 3. Async BullMQ `POST /api/bookings/async` (`202`) surge ingestion + drain check
  *
@@ -137,6 +137,7 @@ async function main() {
   const dest = await factory.createHub({ code: "CTG" });
   const lane = await factory.createLane(origin.id, dest.id);
   const partner = await factory.createPartner({ code: "BENCH-PARTNER", rateLimitPerSec: 100_000 });
+  const limitedPartner = await factory.createPartner({ code: "BENCH-LIMITED", rateLimitPerSec: 50 });
   const trk = await factory.createTruck("TRK-BENCH-1");
   const trip = await factory.createTrip({ truckId: trk.id, laneId: lane.id });
   await factory.createCompartment({ tripId: trip.id, laneId: lane.id, zone: "CHILLED", capacity: 10 });
@@ -175,15 +176,39 @@ async function main() {
       body: JSON.stringify({ set: clock.iso() }),
     });
 
-    // 1. Token Bucket fast-path shedding (single exhausted browser client)
-    const tokenBucketResult = await runHttpBurst(baseUrl, 2_000, 100, () => ({
-      method: "GET",
-      path: "/api/trucks",
-      headers: { "X-Client-Id": "bench-bucket-client" },
+    // 1. Per-partner Redis rate-limit fast-path shedding (single partner capped at 50 req/s)
+    const deliverBy = new Date(Date.parse(clock.iso()) + 600 * 60_000).toISOString();
+    const partnerRateLimitResult = await runHttpBurst(baseUrl, 2_000, 100, (i) => ({
+      method: "POST",
+      path: "/api/bookings",
+      headers: {
+        "X-Partner-Id": limitedPartner.code,
+        "Idempotency-Key": `bench-rl-${i}`,
+      },
+      body: JSON.stringify({
+        originHub: "DHK",
+        destinationHub: "CTG",
+        zone: "CHILLED",
+        pallets: 1,
+        deliverBy,
+        externalRef: `EXT-BENCH-RL-${i}`,
+      }),
     }));
 
+    // Reset DB and Redis before async peak burst so 10 real slots remain free.
+    await resetDatabaseSchema(pool);
+    await bookingQueue.obliterate().catch(() => {});
+    await redis.flushAll();
+    const f2 = new FleetFactory(pool, clock);
+    const o2 = await f2.createHub({ code: "DHK" });
+    const d2 = await f2.createHub({ code: "CTG" });
+    const l2 = await f2.createLane(o2.id, d2.id);
+    await f2.createPartner({ code: "BENCH-PARTNER", rateLimitPerSec: 100_000 });
+    const t2 = await f2.createTruck("TRK-BENCH-1");
+    const tr2 = await f2.createTrip({ truckId: t2.id, laneId: l2.id });
+    await f2.createCompartment({ tripId: tr2.id, laneId: l2.id, zone: "CHILLED", capacity: 10 });
+
     // 2. Async BullMQ peak booking burst (500 requests -> 10 real slots)
-    const deliverBy = new Date(Date.parse(clock.iso()) + 600 * 60_000).toISOString();
     const asyncBookingResult = await runHttpBurst(baseUrl, 500, 100, (i) => ({
       method: "POST",
       path: "/api/bookings/async",
@@ -240,7 +265,7 @@ async function main() {
     const report = {
       measuredAt: new Date().toISOString(),
       environment: "single-host separate API & worker Bun processes (dist/*.mjs) + Docker Postgres 16 + Redis 7",
-      tokenBucketShedding: tokenBucketResult,
+      partnerRateLimitShedding: partnerRateLimitResult,
       asyncBookingQueue: {
         ...asyncBookingResult,
         workerDrainMs: drainMs,

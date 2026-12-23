@@ -8,6 +8,7 @@
     "compile": "bun build --compile --minify --sourcemap --bytecode ./src/index.ts --outfile server",
     "test": "vitest run --passWithNoTests",
     "dev": "bun run --hot src/index.ts",
+    "dev:worker": "bun run --hot src/worker.ts",
     "start": "bun run dist/index.mjs"
   },
   "dependencies": {
@@ -16,6 +17,9 @@
     "@FrostSlot/domain": "workspace:*",
     "@FrostSlot/env": "workspace:*",
     "@hono/trpc-server": "^0.4.2",
+    "@langchain/core": "catalog:",
+    "@langchain/google-genai": "catalog:",
+    "@langchain/ollama": "catalog:",
     "@nestjs/common": "^11.2.1",
     "@nestjs/core": "^11.2.1",
     "@nestjs/platform-express": "^11.2.1",
@@ -29,6 +33,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "socket.io": "^4.8.1",
+    "swagger-ui-express": "^5.0.1",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -38,6 +43,7 @@
     "@types/bun": "catalog:",
     "@types/express": "^5.0.6",
     "@types/pg": "^8.23.1",
+    "@types/swagger-ui-express": "^4.1.8",
     "@vitest/coverage-v8": "catalog:",
     "@vitest/ui": "catalog:",
     "jsdom": "catalog:",

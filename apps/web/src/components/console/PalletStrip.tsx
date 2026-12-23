@@ -36,12 +36,22 @@ export function PalletStrip({ reserved, capacity, zone, status }: PalletStripPro
     >
       {slots.map((slotIndex) => {
         if (isFailed) {
+          const isOccupied = slotIndex < reserved;
           return (
             <span
               key={slotIndex}
-              className="inline-flex h-3.5 w-3.5 items-center justify-center overflow-hidden rounded-sm border border-danger bg-surface"
+              data-slot-state={isOccupied ? "failed-occupied" : "failed-evacuated"}
+              className={
+                isOccupied
+                  ? "inline-flex h-3.5 w-3.5 items-center justify-center overflow-hidden rounded-sm border border-danger bg-danger/15"
+                  : "inline-flex h-3.5 w-3.5 items-center justify-center overflow-hidden rounded-sm border border-dashed border-danger/50 bg-surface"
+              }
             >
-              <svg className="h-3.5 w-3.5 text-danger" viewBox="0 0 16 16" aria-hidden="true">
+              <svg
+                className={isOccupied ? "h-3.5 w-3.5 text-danger" : "h-3.5 w-3.5 text-danger/35"}
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
                 <line x1="0" y1="16" x2="16" y2="0" stroke="currentColor" strokeWidth="1.5" />
                 <line x1="-4" y1="8" x2="8" y2="-4" stroke="currentColor" strokeWidth="1.5" />
                 <line x1="8" y1="20" x2="20" y2="8" stroke="currentColor" strokeWidth="1.5" />

@@ -1,5 +1,8 @@
 /**
- * Declarative registry of all 12 FrostSlot safety mutations (`M1..M12`).
+ * Declarative registry of FrostSlot safety mutations (`M1`, `M3..M13`; `M2`
+ * removed in F3 after dropping the optimistic `version` filter — PostgreSQL's
+ * `CHECK (reserved BETWEEN 0 AND capacity)` + atomic `{ increment }` now
+ * makes dropping only the app-level capacity guard equivalent to safe rejection).
  * Each mutation temporarily breaks one critical guarantee and specifies the
  * real test command that MUST fail (catch the mutation).
  */
@@ -22,12 +25,12 @@ export interface MutationSpec {
 export const MUTATIONS: MutationSpec[] = [
   {
     id: "M1",
-    name: "Remove FOR UPDATE OF tc and drop CHECK (reserved BETWEEN 0 AND capacity)",
+    name: "Drop atomic capacity/health guard on trip_compartment.updateMany and drop DB CHECK",
     edits: [
       {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "         ORDER BY tc.id\n         FOR UPDATE OF tc`,",
-        replacement: "         ORDER BY tc.id`,",
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "                where: {\n                  id: BigInt(alloc.compartmentId),\n                  health: \"HEALTHY\",\n                  reserved: { lte: meta.capacity - alloc.pallets },\n                },",
+        replacement: "                where: {\n                  id: BigInt(alloc.compartmentId),\n                },",
       },
       {
         file: "docs/frostslot-schema.sql",
@@ -40,32 +43,23 @@ export const MUTATIONS: MutationSpec[] = [
     expectedCatchers: ["TC-CON-01"],
   },
   {
-    id: "M2",
-    name: "Keep CHECK constraint, remove FOR UPDATE OF tc",
-    edits: [
-      {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "         ORDER BY tc.id\n         FOR UPDATE OF tc`,",
-        replacement: "         ORDER BY tc.id`,",
-      },
-    ],
-    cwd: "apps/server",
-    command: ["bun", "run", "vitest", "run", "src/__tests__/concurrency/concurrency.test.ts", "-t", "TC-CON-01"],
-    expectedCatchers: ["TC-CON-01"],
-  },
-  {
     id: "M3",
-    name: "Skip idempotency_key pre-check and in-tx claim",
+    name: "Skip idempotency_key pre-check and claim",
     edits: [
       {
         file: "apps/server/src/bookings/bookings.service.ts",
-        target: "        if (stored.response_status !== null && stored.response_body !== null) {\n          return {\n            partnerId: partner.id,\n            laneId,\n            replay: {\n              status: stored.response_status,\n              replay: true,\n              body: stored.response_body,\n            } satisfies CreateBookingResult,\n          };\n        }",
-        replacement: "        if (false && stored.response_status !== null && stored.response_body !== null) {\n          return { partnerId: partner.id, laneId, replay: null };\n        }",
+        target: "        if (stored.response_status !== null && stored.response_body !== null) {",
+        replacement: "        if (false && stored.response_status !== null && stored.response_body !== null) {",
       },
       {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "      let claimed = false;\n      for (let attempt = 0; attempt < 2; attempt++) {",
-        replacement: "      let claimed = true;\n      for (let attempt = 0; attempt < 0; attempt++) {",
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "  const claim = await claimIdempotencyKey(prisma, params);\n  if (!claim.claimed) return claim.outcome;",
+        replacement: "  const claim = { claimed: true as const };\n  void claimIdempotencyKey;",
+      },
+      {
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "            await tx.idempotency_key.update({\n              where: {\n                partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },\n              },\n              data: {\n                response_status: 201,\n                response_body: responseBody as unknown as object,\n                shipment_id: shipment.id,\n                lease_expires_at: null,\n              },\n            });",
+        replacement: "            // M3: skip storing idempotency response",
       },
     ],
     cwd: "apps/server",
@@ -74,12 +68,12 @@ export const MUTATIONS: MutationSpec[] = [
   },
   {
     id: "M4",
-    name: "Skip expectedVersion/status check on approve",
+    name: "Skip expectedVersion/status check on approve CAS",
     edits: [
       {
         file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      if (incident.version !== input.expectedVersion || incident.status !== \"AWAITING_APPROVAL\") {",
-        replacement: "      if (false && (incident.version !== input.expectedVersion || incident.status !== \"AWAITING_APPROVAL\")) {",
+        target: "            const cas = await tx.incident.updateMany({\n              where: { id: incidentId, version: input.expectedVersion, status: \"AWAITING_APPROVAL\" },\n              data: { status: \"APPROVED\", version: { increment: 1 }, audit_seq: { increment: 1 } },\n            });",
+        replacement: "            const cas = await tx.incident.updateMany({\n              where: { id: incidentId },\n              data: { status: \"APPROVED\", version: { increment: 1 }, audit_seq: { increment: 1 } },\n            });",
       },
     ],
     cwd: "apps/server",
@@ -91,9 +85,9 @@ export const MUTATIONS: MutationSpec[] = [
     name: "Skip target capacity/health/deadline revalidation at approval",
     edits: [
       {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      if (staleReason) {",
-        replacement: "      if (false && staleReason) {",
+        file: "apps/server/src/rescue/plan-revalidator.ts",
+        target: "  if (staleReason) {\n    throw new PlanStaleRollbackError(staleReason);\n  }",
+        replacement: "  if (false && staleReason) {\n    throw new PlanStaleRollbackError(staleReason);\n  }",
       },
     ],
     cwd: "apps/server",
@@ -102,17 +96,17 @@ export const MUTATIONS: MutationSpec[] = [
   },
   {
     id: "M6",
-    name: "Reverse compartment lock order (DESC, one row at a time) in approvePlan",
+    name: "Reverse compartment update order and drop atomic capacity guard in approvePlan",
     edits: [
       {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "         WHERE tc.id = ANY($1::bigint[])\n         ORDER BY tc.id ASC\n         FOR UPDATE OF tc`,\n        [sortedCompIds],\n      );",
-        replacement: "         WHERE tc.id = ANY($1::bigint[])\n         ORDER BY tc.id DESC\n         FOR UPDATE OF tc`,\n        [sortedCompIds],\n      );",
+        file: "apps/server/src/rescue/plan-revalidator.ts",
+        target: "  for (const compId of sortedCompIds) {",
+        replacement: "  for (const compId of [...sortedCompIds].reverse()) {",
       },
       {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      // 2. Lock source and target compartments in ascending ID order.\n      const compsRes = await client.query<LockedCompartmentRow>(\n        `SELECT\n           tc.id::text AS id,\n           tc.capacity,\n           tc.reserved,\n           tc.health,\n           tc.zone,\n           tc.lane_id,\n           t.eta,\n           oh.code AS origin_code,\n           dh.code AS dest_code\n         FROM trip_compartment tc\n         JOIN trip t ON t.id = tc.trip_id\n         JOIN lane l ON l.id = tc.lane_id\n         JOIN hub oh ON oh.id = l.origin_hub_id\n         JOIN hub dh ON dh.id = l.destination_hub_id\n         WHERE tc.id = ANY($1::bigint[])\n         ORDER BY tc.id DESC\n         FOR UPDATE OF tc`,\n        [sortedCompIds],\n      );",
-        replacement: "      const _revRows: LockedCompartmentRow[] = [];\n      for (const _cid of [...sortedCompIds].reverse()) {\n        const _r = await client.query<LockedCompartmentRow>(\n          `SELECT tc.id::text AS id, tc.capacity, tc.reserved, tc.health, tc.zone, tc.lane_id, t.eta, oh.code AS origin_code, dh.code AS dest_code\n           FROM trip_compartment tc JOIN trip t ON t.id = tc.trip_id JOIN lane l ON l.id = tc.lane_id JOIN hub oh ON oh.id = l.origin_hub_id JOIN hub dh ON dh.id = l.destination_hub_id\n           WHERE tc.id = $1::bigint FOR UPDATE OF tc`, [_cid]);\n        if (_r.rows[0]) _revRows.push(_r.rows[0]);\n      }\n      const compsRes = { rows: _revRows };",
+        file: "apps/server/src/rescue/plan-revalidator.ts",
+        target: "      where: {\n        id: compId,\n        ...(delta > 0\n          ? { health: \"HEALTHY\", reserved: { lte: comp.capacity - delta } }\n          : { reserved: { gte: -delta } }),\n      },",
+        replacement: "      where: { id: compId },",
       },
     ],
     cwd: "apps/server",
@@ -121,12 +115,12 @@ export const MUTATIONS: MutationSpec[] = [
   },
   {
     id: "M7",
-    name: "Commit partial allocations on capacity shortage instead of rolling back",
+    name: "Commit partial allocations on capacity shortage instead of returning insufficient",
     edits: [
       {
-        file: "apps/server/src/bookings/bookings.service.ts",
-        target: "        const totalFree = Number(totalFreeRes.rows[0]?.free ?? \"0\");\n        await client.query(\"ROLLBACK\");",
-        replacement: "        const totalFree = Number(totalFreeRes.rows[0]?.free ?? \"0\");\n        for (const c of domainCandidates) {\n          const take = Math.min(c.capacity - c.reserved, params.pallets);\n          if (take > 0) await client.query(`UPDATE trip_compartment SET reserved = reserved + $1 WHERE id = $2::bigint`, [take, c.id]);\n        }\n        await client.query(\"COMMIT\");",
+        file: "apps/server/src/bookings/booking-executor.ts",
+        target: "            if (!allocResult.ok) {\n              return {\n                kind: \"insufficient\",\n                requested: allocResult.requested,\n                available: allocResult.available,\n                soldOut: totalFreeOnLane === 0,\n              };\n            }",
+        replacement: "            if (!allocResult.ok) {\n              for (const c of candidates) {\n                const take = Math.min(c.capacity - c.reserved, params.pallets);\n                if (take > 0) await tx.trip_compartment.update({ where: { id: BigInt(c.id) }, data: { reserved: { increment: take } } });\n              }\n              return {\n                kind: \"insufficient\",\n                requested: allocResult.requested,\n                available: allocResult.available,\n                soldOut: totalFreeOnLane === 0,\n              };\n            }",
       },
     ],
     cwd: "apps/server",
@@ -149,12 +143,12 @@ export const MUTATIONS: MutationSpec[] = [
   },
   {
     id: "M9",
-    name: "Trust Redis avail cache to grant capacity without PostgreSQL lock",
+    name: "Trust Redis avail cache to grant capacity without PostgreSQL check",
     edits: [
       {
         file: "apps/server/src/bookings/bookings.service.ts",
-        target: "    // 4. Sold-out early rejection via Redis (`FR-TRF-02`). NEVER grants capacity.\n    const cachedAvail = await this.redis.getAvailability(laneCode, data.zone);\n    if (cachedAvail === \"0\") {",
-        replacement: "    // 4. Sold-out early rejection via Redis (`FR-TRF-02`). NEVER grants capacity.\n    const cachedAvail = await this.redis.getAvailability(laneCode, data.zone);\n    if (cachedAvail !== null && Number(cachedAvail) >= data.pallets) {\n      return { status: 201, replay: false, body: { id: \"fake\", code: \"SHP-CACHE\", pallets: data.pallets, zone: data.zone, status: \"BOOKED\", allocations: [] } };\n    }\n    if (cachedAvail === \"0\") {",
+        target: "      // 4. Sold-out early rejection via Redis (`FR-TRF-02`). NEVER grants capacity.\n      const cachedAvail = await this.redis.getAvailability(req.laneCode, req.zone);\n      if (cachedAvail === \"0\") {",
+        replacement: "      // 4. Sold-out early rejection via Redis (`FR-TRF-02`). NEVER grants capacity.\n      const cachedAvail = await this.redis.getAvailability(req.laneCode, req.zone);\n      if (cachedAvail !== null && Number(cachedAvail) >= req.pallets) {\n        return { status: 201, replay: false, body: { id: \"fake\", code: \"SHP-CACHE\", pallets: req.pallets, zone: req.zone, status: \"BOOKED\", allocations: [] } };\n      }\n      if (cachedAvail === \"0\") {",
       },
     ],
     cwd: "apps/server",
@@ -163,12 +157,12 @@ export const MUTATIONS: MutationSpec[] = [
   },
   {
     id: "M10",
-    name: "Write RESCUE_APPROVED audit_event outside transaction (after COMMIT)",
+    name: "Omit RESCUE_APPROVED audit_event from decision transaction",
     edits: [
       {
-        file: "apps/server/src/rescue/dispatcher.service.ts",
-        target: "      await client.query(\n        `INSERT INTO audit_event (\n           occurred_at, incident_id, seq, actor, action, outcome, request_id, details\n         )\n         VALUES ($1, $2::bigint, $3, $4, 'RESCUE_APPROVED', 'APPROVED', $5, $6::jsonb)`,\n        [\n          now,\n          incident.id,\n          newSeq,\n          input.actor,\n          input.requestId ?? null,\n          JSON.stringify({\n            planId: plan.id,\n            strategy: plan.strategy,\n            palletsPlaced: plan.pallets_placed,\n            palletsStranded: plan.pallets_stranded,\n            fullRescue: plan.full_rescue,\n          }),\n        ],\n      );\n\n      const srcInfo = compById.get(incident.trip_compartment_id);\n      if (srcInfo) {\n        invalidateKey = {\n          laneCode: `${srcInfo.origin_code}-${srcInfo.dest_code}`,\n          zone: srcInfo.zone,\n        };\n      }\n\n      await client.query(\"COMMIT\");\n      inTx = false;",
-        replacement: "      const srcInfo = compById.get(incident.trip_compartment_id);\n      if (srcInfo) {\n        invalidateKey = {\n          laneCode: `${srcInfo.origin_code}-${srcInfo.dest_code}`,\n          zone: srcInfo.zone,\n        };\n      }\n\n      await client.query(\"COMMIT\");\n      inTx = false;\n      await this.db.pool.query(\n        `INSERT INTO audit_event (occurred_at, incident_id, seq, actor, action, outcome, request_id, details)\n         VALUES ($1, $2::bigint, $3, $4, 'RESCUE_APPROVED', 'APPROVED', $5, $6::jsonb)`,\n        [now, incident.id, newSeq, input.actor, input.requestId ?? null, JSON.stringify({ planId: plan.id })],\n      );",
+        file: "apps/server/src/rescue/plan-revalidator.ts",
+        target: "  await tx.audit_event.create({\n    data: {\n      occurred_at: now,\n      incident_id: incident.id,\n      seq: newSeq,\n      actor,\n      action: auditAction,\n      outcome: \"APPROVED\",\n      request_id: requestId ?? null,\n      details: auditDetails as object,\n    },\n  });",
+        replacement: "  // M10: audit event omitted from decision transaction",
       },
     ],
     cwd: "apps/server",
@@ -181,8 +175,8 @@ export const MUTATIONS: MutationSpec[] = [
     edits: [
       {
         file: "apps/server/src/alerts/alerts.service.ts",
-        target: "      const alertId = insertAlertRes.rows[0]!.id;\n      await client.query(",
-        replacement: "      const alertId = insertAlertRes.rows[0]!.id;\n      const { Queue } = await import(\"bullmq\");\n      const { default: Redis } = await import(\"ioredis\");\n      const { env } = await import(\"@FrostSlot/env/server\");\n      const _c = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null, connectTimeout: 500 });\n      const _q = new Queue(\"alert-processing\", { connection: _c });\n      try { await _q.add(\"process-alert\", { alertId, eventId: data.eventId, tripCompartmentId, type: data.type, occurredAt: occurredAt.toISOString() }, { jobId: `premature-${data.eventId}` }); } finally { await _q.close().catch(() => {}); _c.disconnect(); }\n      await client.query(",
+        target: "        await tx.outbox.create({",
+        replacement: "        const { Queue } = await import(\"bullmq\");\n        const { default: Redis } = await import(\"ioredis\");\n        const { env } = await import(\"@FrostSlot/env/server\");\n        const _c = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null, connectTimeout: 500 });\n        const _q = new Queue(\"alert-processing\", { connection: _c });\n        try { await _q.add(\"process-alert\", { alertId: alert.id.toString(), eventId: data.eventId, tripCompartmentId: comp.id.toString(), type: data.type, occurredAt: occurredAt.toISOString() }, { jobId: `premature-${data.eventId}` }); } finally { await _q.close().catch(() => {}); _c.disconnect(); }\n        await tx.outbox.create({",
       },
     ],
     cwd: "apps/server",
@@ -202,5 +196,19 @@ export const MUTATIONS: MutationSpec[] = [
     cwd: "packages/domain",
     command: ["bun", "run", "vitest", "run", "src/__tests__/planner.test.ts", "-t", "TC-PLN-ADV-01"],
     expectedCatchers: ["TC-PLN-ADV-01"],
+  },
+  {
+    id: "M13",
+    name: "Advisor output trusted without validation",
+    edits: [
+      {
+        file: "packages/domain/src/advisor.ts",
+        target: "  const parsed = advisorResponseSchema.safeParse(raw);",
+        replacement: "  if (raw && typeof raw === \"object\" && Array.isArray((raw as { rankedPlanIds?: unknown[] }).rankedPlanIds)) {\n    return (raw as { rankedPlanIds: string[] }).rankedPlanIds.map((id, i) => ({ ...(plans[i] ?? plans[0]!), planKey: id, advisor: \"LLM\" as const }));\n  }\n  const parsed = advisorResponseSchema.safeParse(raw);",
+      },
+    ],
+    cwd: "apps/server",
+    command: ["bun", "run", "vitest", "run", "src/__tests__/unit/langchain-advisor.test.ts"],
+    expectedCatchers: ["LangChainAdvisor safety boundary (A6)"],
   },
 ];

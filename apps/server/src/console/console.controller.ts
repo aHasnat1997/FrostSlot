@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Inject, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Post } from "@nestjs/common";
 
 import { ConsoleService } from "./console.service";
 
@@ -14,6 +14,26 @@ export class ConsoleController {
   @Get("console/snapshot")
   async getSnapshot() {
     return this.consoleService.getSnapshot();
+  }
+
+  @Get("console/invariants")
+  async getInvariants() {
+    return this.consoleService.getInvariants();
+  }
+
+  @Post("console/audit/replays")
+  @HttpCode(201)
+  async recordReplayBatchAudit(
+    @Body()
+    body: {
+      idempotencyKey?: unknown;
+      replayCount?: unknown;
+      totalRequests?: unknown;
+      shipmentCode?: unknown;
+      actor?: unknown;
+    },
+  ) {
+    return this.consoleService.recordReplayBatchAudit(body ?? {});
   }
 
   @Post("incidents/:id/replan")

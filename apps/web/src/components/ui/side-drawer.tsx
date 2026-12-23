@@ -3,11 +3,12 @@
  * on desktop (1440px) and tablet (768px) viewports.
  */
 
-import type * as React from "react";
+import { useRef, type ReactNode } from "react";
 
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useDialogAccessibility } from "@/components/ui/use-dialog-accessibility";
 
 export interface SideDrawerProps {
   /** Whether the drawer is visible. */
@@ -19,7 +20,7 @@ export interface SideDrawerProps {
   /** Callback fired when closing the drawer. */
   onClose: () => void;
   /** Scrollable drawer body content. */
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 /**
@@ -34,16 +35,27 @@ export function SideDrawer({
   onClose,
   children,
 }: SideDrawerProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogAccessibility(open, panelRef, onClose);
+
   if (!open) return null;
 
   return (
     <div
+      data-testid="drawer-backdrop"
       className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="frostslot-drawer-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card text-card-foreground shadow-2xl">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card text-card-foreground shadow-2xl outline-none"
+      >
         <div className="flex items-start justify-between border-b border-border px-5 py-4">
           <div>
             <h2 id="frostslot-drawer-title" className="text-sm font-semibold">

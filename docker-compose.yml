@@ -44,6 +44,13 @@ x-worker-base: &worker-base
     - DATABASE_URL=postgresql://postgres:postgres@pgbouncer:5432/FrostSlot
     - REDIS_URL=redis://redis:6379
     - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+    - AI_PROVIDER=${AI_PROVIDER:-auto}
+    - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+    - AI_TIMEOUT_MS=${AI_TIMEOUT_MS:-4000}
+    - AI_BACKGROUND_TIMEOUT_MS=${AI_BACKGROUND_TIMEOUT_MS:-30000}
+    - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
+    - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen2.5:1.5b}
   command: ["bun", "run", "dist/worker.mjs"]
   depends_on:
     migrate:
@@ -63,8 +70,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-FrostSlot}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -98,8 +103,6 @@ services:
     image: redis:7-alpine
     container_name: FrostSlot-redis
     command: ["redis-server", "--maxclients", "10000"]
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -179,5 +182,33 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: FrostSlot-ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint:
+      [
+        "sh",
+        "-c",
+        "ollama pull ${OLLAMA_MODEL:-qwen2.5:1.5b} || echo 'WARN: ollama pull failed; workers remain on RULES fallback'",
+      ]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
 volumes:
   postgres_data:
+  ollama_data:

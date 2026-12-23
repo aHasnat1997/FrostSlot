@@ -5,6 +5,7 @@ import { NestFactory } from "@nestjs/core";
 
 import { AppModule } from "./app.module";
 import { PgErrorFilter } from "./common/pg-error.filter";
+import { setupSwaggerDocs } from "./docs/swagger-ui";
 
 /**
  * Creates a configured NestJS application instance with FrostSlot CORS headers.
@@ -22,13 +23,12 @@ export async function createApp(options?: { logger?: false }): Promise<INestAppl
     methods: ["GET", "POST", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Idempotency-Key", "X-Partner-Id", "X-Client-Id"],
     exposedHeaders: [
-      "X-RateLimit-Limit",
-      "X-RateLimit-Remaining",
-      "X-RateLimit-Refill-Seconds",
       "Retry-After",
       "X-Idempotent-Replay",
     ],
   });
+
+  setupSwaggerDocs(app);
 
   return app;
 }

@@ -1,12 +1,13 @@
+import type { PrismaClient } from "@FrostSlot/db";
 import {
   applyAdvisorSafely,
   type AtRiskAllocation,
   generateRescuePlans,
-  LocalDeterministicAdvisor,
   type PlanAdvisor,
   type RescueCandidate,
+  type RescuePlanDraft,
+  type RescueStrategy,
 } from "@FrostSlot/domain";
-import type { Pool } from "pg";
 
 export interface RescuePlanningJobPayload {
   incidentId: string;
@@ -15,11 +16,24 @@ export interface RescuePlanningJobPayload {
   spoilageDeadline: string;
 }
 
+export interface RescueRerankJobPayload {
+  incidentId: string;
+  generation: number;
+  expectedVersion: number;
+}
+
 export interface ProcessRescuePlanningOptions {
-  pool: Pool;
+  prisma: PrismaClient;
   clock: () => Date;
   advisor?: PlanAdvisor;
   advisorTimeoutMs?: number;
+}
+
+export interface ProcessRescueRerankOptions {
+  prisma: PrismaClient;
+  clock: () => Date;
+  advisor: PlanAdvisor;
+  timeoutMs?: number;
 }
 
 function computeTransferMinutes(
@@ -36,303 +50,373 @@ function computeTransferMinutes(
 
 /**
  * Generates and persists ranked rescue plans (or marks `NO_CAPACITY` + `STRANDED`)
- * for an open/awaiting incident inside one PostgreSQL transaction.
+ * for an open/awaiting incident inside one Prisma transaction (`C7`).
  */
 export async function processRescuePlanningJob(
   payload: RescuePlanningJobPayload,
   options: ProcessRescuePlanningOptions,
-): Promise<{ status: "AWAITING_APPROVAL" | "NO_CAPACITY" | "SKIPPED"; planCount: number }> {
-  const client = await options.pool.connect();
-  let inTx = false;
+): Promise<{
+  status: "AWAITING_APPROVAL" | "NO_CAPACITY" | "SKIPPED";
+  planCount: number;
+  generation?: number;
+  incidentVersion?: number;
+}> {
+  const incidentId = BigInt(payload.incidentId);
+  const now = options.clock();
 
-  try {
-    await client.query("BEGIN");
-    inTx = true;
+  // First read snapshot outside the write transaction so LLM ranking doesn't hold a DB transaction open.
+  const incidentSnap = await options.prisma.incident.findUnique({
+    where: { id: incidentId },
+    include: {
+      compartment: true,
+    },
+  });
+  if (!incidentSnap) {
+    throw new Error(`Incident ${payload.incidentId} not found`);
+  }
+  if (incidentSnap.status === "APPROVED" || incidentSnap.status === "COMPLETED") {
+    return { status: "SKIPPED", planCount: 0 };
+  }
 
-    const incRes = await client.query<{
-      id: string;
-      trip_compartment_id: string;
-      status: string;
-      spoilage_deadline: Date;
-    }>(
-      `SELECT id::text AS id, trip_compartment_id::text AS trip_compartment_id, status, spoilage_deadline
-       FROM incident
-       WHERE id = $1::bigint
-       FOR UPDATE`,
-      [payload.incidentId],
-    );
+  const srcComp = incidentSnap.compartment;
+  const activeAllocs = await options.prisma.allocation.findMany({
+    where: { trip_compartment_id: srcComp.id, status: "ACTIVE" },
+    include: { shipment: { select: { deliver_by: true } } },
+    orderBy: [{ shipment: { deliver_by: "asc" } }, { id: "asc" }],
+  });
 
-    if (incRes.rows.length === 0) {
-      throw new Error(`Incident ${payload.incidentId} not found`);
-    }
-    const incident = incRes.rows[0]!;
-    if (incident.status === "APPROVED" || incident.status === "COMPLETED") {
-      await client.query("COMMIT");
-      inTx = false;
+  const spoilageDeadline = incidentSnap.spoilage_deadline;
+
+  if (activeAllocs.length === 0) {
+    await options.prisma.$transaction(async (tx) => {
+      const current = await tx.incident.findUnique({ where: { id: incidentId }, select: { status: true } });
+      if (!current || current.status === "APPROVED" || current.status === "COMPLETED") return;
+      await tx.rescue_plan.updateMany({
+        where: { incident_id: incidentId, status: "PROPOSED" },
+        data: { status: "SUPERSEDED" },
+      });
+      await tx.incident.update({
+        where: { id: incidentId },
+        data: { status: "NO_CAPACITY", version: { increment: 1 } },
+      });
+    });
+    return { status: "NO_CAPACITY", planCount: 0 };
+  }
+
+  const candidateRows = await options.prisma.trip_compartment.findMany({
+    where: {
+      lane_id: srcComp.lane_id,
+      zone: srcComp.zone,
+      id: { not: srcComp.id },
+      health: "HEALTHY",
+      trip: { status: { in: ["SCHEDULED", "EN_ROUTE"] } },
+    },
+    include: { trip: { include: { truck: { select: { code: true } } } } },
+    orderBy: { id: "asc" },
+  });
+
+  const domainAllocs: AtRiskAllocation[] = activeAllocs.map((a) => ({
+    allocationId: a.id.toString(),
+    shipmentId: a.shipment_id.toString(),
+    laneId: String(a.lane_id),
+    zone: a.zone,
+    pallets: a.pallets,
+    deliverBy: a.shipment.deliver_by,
+  }));
+
+  const domainCandidates: RescueCandidate[] = candidateRows
+    .filter((c) => c.reserved < c.capacity)
+    .map((c) => ({
+      id: c.id.toString(),
+      truckCode: c.trip.truck.code,
+      laneId: String(c.lane_id),
+      zone: c.zone,
+      capacity: c.capacity,
+      reserved: c.reserved,
+      health: c.health,
+      tripStatus: c.trip.status,
+      eta: c.trip.eta,
+      transferMinutes: computeTransferMinutes(c.trip.status, c.trip.eta, now),
+    }));
+
+  const planOutput = generateRescuePlans({
+    sourceCompartmentId: srcComp.id.toString(),
+    now,
+    spoilageDeadline,
+    allocations: domainAllocs,
+    candidates: domainCandidates,
+  });
+
+  // Stage 1 (F1): always publish deterministic RULES plans immediately so
+  // dispatchers never wait on LLM latency; AI reranking runs asynchronously.
+  const rankedPlans = planOutput.status === "PLANS_READY" ? planOutput.plans : [];
+
+  return options.prisma.$transaction(async (tx) => {
+    const cas = await tx.incident.updateMany({
+      where: {
+        id: incidentId,
+        status: { in: ["OPEN", "AWAITING_APPROVAL", "NO_CAPACITY"] },
+      },
+      data: {
+        status: planOutput.status === "NO_CAPACITY" ? "NO_CAPACITY" : "AWAITING_APPROVAL",
+        version: { increment: 1 },
+        audit_seq: { increment: 1 },
+      },
+    });
+    if (cas.count === 0) {
       return { status: "SKIPPED", planCount: 0 };
     }
 
-    const srcCompRes = await client.query<{
-      id: string;
-      lane_id: number;
-      zone: "CHILLED" | "FROZEN";
-    }>(
-      `SELECT id::text AS id, lane_id, zone
-       FROM trip_compartment
-       WHERE id = $1::bigint`,
-      [incident.trip_compartment_id],
-    );
-    if (srcCompRes.rows.length === 0) {
-      throw new Error(`Source compartment ${incident.trip_compartment_id} not found`);
-    }
-    const srcComp = srcCompRes.rows[0]!;
+    const updatedInc = await tx.incident.findUniqueOrThrow({ where: { id: incidentId } });
 
-    const allocsRes = await client.query<{
-      allocation_id: string;
-      shipment_id: string;
-      lane_id: number;
-      zone: "CHILLED" | "FROZEN";
-      pallets: number;
-      deliver_by: Date;
-    }>(
-      `SELECT
-         a.id::text AS allocation_id,
-         a.shipment_id::text AS shipment_id,
-         a.lane_id,
-         a.zone,
-         a.pallets,
-         s.deliver_by
-       FROM allocation a
-       JOIN shipment s ON s.id = a.shipment_id
-       WHERE a.trip_compartment_id = $1::bigint
-         AND a.status = 'ACTIVE'
-       ORDER BY s.deliver_by ASC, a.id ASC`,
-      [srcComp.id],
-    );
-
-    const now = options.clock();
-    const spoilageDeadline = new Date(incident.spoilage_deadline);
-
-    if (allocsRes.rows.length === 0) {
-      // No active cargo to move; still close out as NO_CAPACITY with 0 plans.
-      await client.query(
-        `UPDATE rescue_plan SET status = 'SUPERSEDED'
-         WHERE incident_id = $1::bigint AND status = 'PROPOSED'`,
-        [incident.id],
-      );
-      await client.query(
-        `UPDATE incident SET status = 'NO_CAPACITY', version = version + 1
-         WHERE id = $1::bigint`,
-        [incident.id],
-      );
-      await client.query("COMMIT");
-      inTx = false;
-      return { status: "NO_CAPACITY", planCount: 0 };
-    }
-
-    const candidatesRes = await client.query<{
-      id: string;
-      truck_code: string;
-      lane_id: number;
-      zone: "CHILLED" | "FROZEN";
-      capacity: number;
-      reserved: number;
-      health: "HEALTHY" | "FAILED";
-      trip_status: "SCHEDULED" | "EN_ROUTE" | "COMPLETED" | "CANCELLED";
-      eta: Date;
-    }>(
-      `SELECT
-         tc.id::text AS id,
-         tr.code AS truck_code,
-         tc.lane_id,
-         tc.zone,
-         tc.capacity,
-         tc.reserved,
-         tc.health,
-         t.status AS trip_status,
-         t.eta
-       FROM trip_compartment tc
-       JOIN trip t ON t.id = tc.trip_id
-       JOIN truck tr ON tr.id = t.truck_id
-       WHERE tc.lane_id = $1
-         AND tc.zone = $2
-         AND tc.id <> $3::bigint
-         AND tc.health = 'HEALTHY'
-         AND t.status IN ('SCHEDULED', 'EN_ROUTE')
-         AND tc.reserved < tc.capacity
-       ORDER BY tc.id ASC`,
-      [srcComp.lane_id, srcComp.zone, srcComp.id],
-    );
-
-    const domainAllocs: AtRiskAllocation[] = allocsRes.rows.map((a) => ({
-      allocationId: a.allocation_id,
-      shipmentId: a.shipment_id,
-      laneId: String(a.lane_id),
-      zone: a.zone,
-      pallets: Number(a.pallets),
-      deliverBy: new Date(a.deliver_by),
-    }));
-
-    const domainCandidates: RescueCandidate[] = candidatesRes.rows.map((c) => {
-      const eta = new Date(c.eta);
-      return {
-        id: c.id,
-        truckCode: c.truck_code,
-        laneId: String(c.lane_id),
-        zone: c.zone,
-        capacity: Number(c.capacity),
-        reserved: Number(c.reserved),
-        health: c.health,
-        tripStatus: c.trip_status,
-        eta,
-        transferMinutes: computeTransferMinutes(c.trip_status, eta, now),
-      };
+    await tx.rescue_plan.updateMany({
+      where: { incident_id: incidentId, status: "PROPOSED" },
+      data: { status: "SUPERSEDED" },
     });
-
-    const planOutput = generateRescuePlans({
-      sourceCompartmentId: srcComp.id,
-      now,
-      spoilageDeadline,
-      allocations: domainAllocs,
-      candidates: domainCandidates,
-    });
-
-    // Supersede only previously PROPOSED plans (preserve STALE / APPROVED history).
-    await client.query(
-      `UPDATE rescue_plan SET status = 'SUPERSEDED'
-       WHERE incident_id = $1::bigint AND status = 'PROPOSED'`,
-      [incident.id],
-    );
 
     if (planOutput.status === "NO_CAPACITY") {
-      const seqRes = await client.query<{ audit_seq: number }>(
-        `UPDATE incident
-         SET status = 'NO_CAPACITY', version = version + 1, audit_seq = audit_seq + 1
-         WHERE id = $1::bigint
-         RETURNING audit_seq`,
-        [incident.id],
-      );
-      await client.query(
-        `INSERT INTO audit_event (
-           occurred_at, incident_id, seq, actor, action, outcome, details
-         )
-         VALUES ($1, $2::bigint, $3, 'rescue-planner', 'NO_CAPACITY', 'NO_CAPACITY', $4::jsonb)`,
-        [
-          now,
-          incident.id,
-          seqRes.rows[0]!.audit_seq,
-          JSON.stringify({ planCount: 0 }),
-        ],
-      );
+      await tx.audit_event.create({
+        data: {
+          occurred_at: now,
+          incident_id: incidentId,
+          seq: updatedInc.audit_seq,
+          actor: "rescue-planner",
+          action: "NO_CAPACITY",
+          outcome: "NO_CAPACITY",
+          details: { planCount: 0 },
+        },
+      });
 
-      await client.query(
-        `UPDATE shipment s
-         SET status = 'STRANDED', version = s.version + 1
-         FROM allocation a
-         WHERE a.shipment_id = s.id
-           AND a.trip_compartment_id = $1::bigint
-           AND a.status = 'ACTIVE'
-           AND s.status IN ('BOOKED', 'AT_RISK')`,
-        [srcComp.id],
-      );
-
-      await client.query("COMMIT");
-      inTx = false;
+      const shipmentIds = [...new Set(activeAllocs.map((a) => a.shipment_id))];
+      if (shipmentIds.length > 0) {
+        await tx.shipment.updateMany({
+          where: { id: { in: shipmentIds }, status: { in: ["BOOKED", "AT_RISK"] } },
+          data: { status: "STRANDED", version: { increment: 1 } },
+        });
+      }
       return { status: "NO_CAPACITY", planCount: 0 };
     }
 
-    const rankedPlans = await applyAdvisorSafely({
-      plans: planOutput.plans,
-      advisor: options.advisor ?? LocalDeterministicAdvisor,
-      timeoutMs: options.advisorTimeoutMs ?? 1_500,
-      spoilageDeadline,
+    const agg = await tx.rescue_plan.aggregate({
+      where: { incident_id: incidentId },
+      _max: { generation: true },
     });
-
-    const genRes = await client.query<{ next_gen: number }>(
-      `SELECT COALESCE(MAX(generation), 0) + 1 AS next_gen
-       FROM rescue_plan
-       WHERE incident_id = $1::bigint`,
-      [incident.id],
-    );
-    const generation = Number(genRes.rows[0]!.next_gen);
+    const generation = (agg._max.generation ?? 0) + 1;
 
     for (let i = 0; i < rankedPlans.length; i++) {
       const plan = rankedPlans[i]!;
-      const rank = i + 1;
-
-      const insertPlanRes = await client.query<{ id: string }>(
-        `INSERT INTO rescue_plan (
-           incident_id, generation, rank, strategy, advisor,
-           pallets_total, pallets_placed, done_by, spare_slots,
-           score, explanation, status, created_at
-         )
-         VALUES ($1::bigint, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'PROPOSED', $12)
-         RETURNING id::text AS id`,
-        [
-          incident.id,
+      const createdPlan = await tx.rescue_plan.create({
+        data: {
+          incident_id: incidentId,
           generation,
-          rank,
-          plan.strategy,
-          plan.advisor,
-          plan.palletsTotal,
-          plan.palletsPlaced,
-          plan.doneBy,
-          plan.spareSlots,
-          plan.score,
-          plan.explanation,
-          now,
-        ],
-      );
-      const planId = insertPlanRes.rows[0]!.id;
+          rank: i + 1,
+          strategy: plan.strategy,
+          advisor: plan.advisor,
+          pallets_total: plan.palletsTotal,
+          pallets_placed: plan.palletsPlaced,
+          done_by: plan.doneBy,
+          spare_slots: plan.spareSlots,
+          score: plan.score,
+          explanation: plan.explanation,
+          status: "PROPOSED",
+          created_at: now,
+          advisor_model: plan.advisorModel ?? null,
+        },
+        select: { id: true },
+      });
 
-      for (const move of plan.moves) {
-        await client.query(
-          `INSERT INTO rescue_plan_move (
-             plan_id, from_allocation_id, to_trip_compartment_id, pallets
-           )
-           VALUES ($1::bigint, $2::bigint, $3::bigint, $4)`,
-          [planId, move.fromAllocationId, move.toCompartmentId, move.pallets],
-        );
+      if (plan.moves.length > 0) {
+        await tx.rescue_plan_move.createMany({
+          data: plan.moves.map((move) => ({
+            plan_id: createdPlan.id,
+            from_allocation_id: BigInt(move.fromAllocationId),
+            to_trip_compartment_id: BigInt(move.toCompartmentId),
+            pallets: move.pallets,
+          })),
+        });
       }
     }
 
-    const seqRes = await client.query<{ audit_seq: number }>(
-      `UPDATE incident
-       SET status = 'AWAITING_APPROVAL', version = version + 1, audit_seq = audit_seq + 1
-       WHERE id = $1::bigint
-       RETURNING audit_seq`,
-      [incident.id],
-    );
-    await client.query(
-      `INSERT INTO audit_event (
-         occurred_at, incident_id, seq, actor, action, outcome, details
-       )
-       VALUES ($1, $2::bigint, $3, 'rescue-planner', 'PLANS_GENERATED', 'READY', $4::jsonb)`,
-      [
-        now,
-        incident.id,
-        seqRes.rows[0]!.audit_seq,
-        JSON.stringify({
+    await tx.audit_event.create({
+      data: {
+        occurred_at: now,
+        incident_id: incidentId,
+        seq: updatedInc.audit_seq,
+        actor: "rescue-planner",
+        action: "PLANS_GENERATED",
+        outcome: "READY",
+        details: {
           generation,
           planCount: rankedPlans.length,
           advisor: rankedPlans[0]?.advisor ?? "RULES",
-        }),
-      ],
-    );
+          advisorModel: rankedPlans[0]?.advisorModel ?? null,
+        },
+      },
+    });
 
-    await client.query("COMMIT");
-    inTx = false;
-    return { status: "AWAITING_APPROVAL", planCount: rankedPlans.length };
-  } catch (err) {
-    if (inTx) {
-      try {
-        await client.query("ROLLBACK");
-      } catch {
-        // Ignore rollback cleanup failure.
-      }
-    }
-    throw err;
-  } finally {
-    client.release();
+    return {
+      status: "AWAITING_APPROVAL",
+      planCount: rankedPlans.length,
+      generation,
+      incidentVersion: updatedInc.version,
+    };
+  });
+}
+
+/**
+ * Stage 2 (F1): asynchronously asks the AI advisor to rerank already-persisted
+ * RULES plans and applies the updated order, explanations, and advisor metadata
+ * in one CAS transaction only if the incident is still `AWAITING_APPROVAL` at
+ * the same `version`.
+ */
+export async function processRescueRerankJob(
+  payload: RescueRerankJobPayload,
+  options: ProcessRescueRerankOptions,
+): Promise<{
+  status: "RERANKED" | "DISCARDED_STALE" | "DISCARDED_FALLBACK";
+  advisor?: "LLM";
+  advisorModel?: string | null;
+  planCount?: number;
+}> {
+  const incidentId = BigInt(payload.incidentId);
+  const now = options.clock();
+
+  const incident = await options.prisma.incident.findUnique({
+    where: { id: incidentId },
+    select: { id: true, status: true, version: true, spoilage_deadline: true },
+  });
+  if (
+    !incident ||
+    incident.status !== "AWAITING_APPROVAL" ||
+    incident.version !== payload.expectedVersion
+  ) {
+    return { status: "DISCARDED_STALE" };
   }
+
+  const planRows = await options.prisma.rescue_plan.findMany({
+    where: {
+      incident_id: incidentId,
+      generation: payload.generation,
+      status: "PROPOSED",
+    },
+    include: {
+      moves: {
+        include: {
+          from_allocation: { select: { shipment_id: true } },
+          to_compartment: {
+            include: { trip: { include: { truck: { select: { code: true } } } } },
+          },
+        },
+        orderBy: { id: "asc" },
+      },
+    },
+    orderBy: { rank: "asc" },
+  });
+
+  if (planRows.length === 0) {
+    return { status: "DISCARDED_STALE" };
+  }
+
+  const drafts: RescuePlanDraft[] = planRows.map((p) => {
+    const moves = p.moves.map((m) => ({
+      fromAllocationId: m.from_allocation_id.toString(),
+      shipmentId: m.from_allocation.shipment_id.toString(),
+      toCompartmentId: m.to_trip_compartment_id.toString(),
+      toTruckCode: m.to_compartment.trip.truck.code,
+      pallets: m.pallets,
+    }));
+    const trucksUsed = [...new Set(moves.map((m) => m.toTruckCode))];
+    return {
+      planKey: p.id.toString(),
+      strategy: p.strategy as RescueStrategy,
+      advisor: "RULES",
+      moves,
+      trucksUsed,
+      palletsTotal: p.pallets_total,
+      palletsPlaced: p.pallets_placed,
+      palletsStranded: p.pallets_stranded,
+      fullRescue: p.full_rescue,
+      doneBy: p.done_by,
+      spareSlots: p.spare_slots,
+      score: p.score !== null ? Number(p.score) : 0,
+      explanation: p.explanation,
+    };
+  });
+
+  const ranked = await applyAdvisorSafely({
+    plans: drafts,
+    advisor: options.advisor,
+    timeoutMs: options.timeoutMs ?? 30_000,
+    spoilageDeadline: incident.spoilage_deadline,
+  });
+
+  if (ranked.length !== drafts.length || ranked[0]?.advisor !== "LLM") {
+    return { status: "DISCARDED_FALLBACK" };
+  }
+
+  const advisorModel = ranked[0].advisorModel ?? null;
+
+  const committed = await options.prisma.$transaction(async (tx) => {
+    const cas = await tx.incident.updateMany({
+      where: {
+        id: incidentId,
+        status: "AWAITING_APPROVAL",
+        version: payload.expectedVersion,
+      },
+      data: {
+        audit_seq: { increment: 1 },
+      },
+    });
+    if (cas.count !== 1) {
+      return false;
+    }
+
+    const updatedInc = await tx.incident.findUniqueOrThrow({
+      where: { id: incidentId },
+      select: { audit_seq: true },
+    });
+
+    for (let i = 0; i < ranked.length; i++) {
+      const plan = ranked[i]!;
+      await tx.rescue_plan.update({
+        where: { id: BigInt(plan.planKey) },
+        data: {
+          rank: i + 1,
+          explanation: plan.explanation,
+          advisor: plan.advisor,
+          advisor_model: plan.advisorModel ?? null,
+        },
+      });
+    }
+
+    await tx.audit_event.create({
+      data: {
+        occurred_at: now,
+        incident_id: incidentId,
+        seq: updatedInc.audit_seq,
+        actor: "ai-advisor",
+        action: "PLANS_RERANKED",
+        outcome: "RERANKED",
+        details: {
+          generation: payload.generation,
+          planCount: ranked.length,
+          advisor: "LLM",
+          advisorModel,
+        },
+      },
+    });
+
+    return true;
+  });
+
+  if (!committed) {
+    return { status: "DISCARDED_STALE" };
+  }
+
+  return {
+    status: "RERANKED",
+    advisor: "LLM",
+    advisorModel,
+    planCount: ranked.length,
+  };
 }

@@ -21,7 +21,7 @@ FrostSlot is a B2B platform that allocates temperature-controlled pallet slots o
 | Lane | Origin hub to destination hub |
 | Shipment | One partner's cargo of N pallets, one zone, one lane |
 | Allocation | Pallets of a shipment placed in one compartment |
-| Spoilage deadline | Latest time cargo can arrive and remain usable |
+| Spoilage deadline | On an incident (`incident.spoilage_deadline`), `occurred_at + holdMinutes` — latest time affected cargo can remain usable without cooling. On a booking/shipment, the field is labeled **Deliver by** (`shipment.deliver_by`) |
 | Incident | An open disruption on one truck compartment (truck + zone) |
 | Rescue plan | Proposed moves from a failed compartment to other healthy compartments |
 | Spare slots left | Free compatible slots remaining on the receiving trucks after the move |
@@ -42,7 +42,7 @@ Section 2 describes the system. Section 3 lists requirements. Section 4 holds mo
 |---|---|---|
 | Booking API | Partner ERP systems | REST |
 | Alert API | IoT sensors | REST |
-| Operations console | Dispatchers | React + tRPC |
+| Operations console | Dispatchers | React + REST (`/api/*`) + Socket.IO push (tRPC also available) |
 
 Services: `web`, `api`, `worker`, `db` (PostgreSQL), `redis`.
 
@@ -91,9 +91,10 @@ Priority: M = must, S = should, C = could.
 | `POST /api/incidents/:id/approve` | 200 | 409 `VERSION_CONFLICT`, 409 `PLAN_STALE` |
 | `POST /api/incidents/:id/override` | 200 | 409 `VERSION_CONFLICT`, 409 `ALREADY_PICKED_UP` |
 | `POST /api/incidents/:id/pickup` | 200 | 409 wrong state |
-| `GET /api/trucks`, `GET /api/incidents/:id`, `GET /api/health` | 200 | 404 |
+| `GET /api/trucks`, `GET /api/incidents/:id`, `GET /api/console/snapshot`, `GET /api/console/invariants`, `GET /api/health` | 200 | 404 |
+| `POST /api/bookings/async`, `POST /api/console/audit/replays` | 202 / 201 | 400, 429 |
 
-The console calls tRPC procedures that use the same services as REST. Availability results (`GET /api/trucks`) include an ETA per truck.
+The console uses REST (`/api/*`) with Socket.IO real-time push (`@socket.io/redis-adapter`, zero HTTP polling); tRPC procedures also share the same services. Availability results (`GET /api/trucks`) include an ETA per truck.
 
 Booking body: `{ originHub, destinationHub, zone, pallets, deliverBy, externalRef? }`.
 Alert body: `{ eventId, truckId, zone?, type: "COOLING_FAILURE" | "DELAY", delayMinutes?, holdMinutes?, occurredAt }` (`zone` and `holdMinutes` required for `COOLING_FAILURE`).
@@ -112,7 +113,7 @@ Alert body: `{ eventId, truckId, zone?, type: "COOLING_FAILURE" | "DELAY", delay
 | FR-IDM-02 | reject a repeated key with a different body | M |
 | FR-IDM-03 | create one shipment when identical requests arrive at once | M |
 | FR-IDM-04 | process an alert `eventId` once | M |
-| FR-TRF-01 | limit request rate per partner and return `Retry-After` | S |
+| FR-TRF-01 | limit request rate per partner (`rl:{partner}:{epochSec}`, browser token bucket removed) and return `Retry-After` | S |
 | FR-TRF-02 | reject a sold-out lane early using Redis, without ever granting capacity from Redis | S |
 | FR-TRF-03 | check for a stored idempotent result before the early rejection | M |
 | FR-ALT-01 | store an alert and its outbox event in one transaction before answering 202 | M |
@@ -122,7 +123,7 @@ Alert body: `{ eventId, truckId, zone?, type: "COOLING_FAILURE" | "DELAY", delay
 | FR-ALT-05 | block new bookings and rescues on a compartment with a cooling failure; leave the truck's other healthy compartment usable as a rescue target | M |
 | FR-PLN-01 | propose only compatible, healthy compartments that can meet the deadline (departed trucks may receive rescue cargo; a failed compartment is excluded while the truck's other compartment stays usable) | M |
 | FR-PLN-02 | return up to three ranked plans with an explanation each, showing trucks used, pallet counts, "transfer done by" time (illustrative), spare slots left, full or partial status, and stranded count | M |
-| FR-PLN-03 | rank plans locally with no paid key | M |
+| FR-PLN-03 | rank plans locally with no paid key (LangChain Gemini when `GEMINI_API_KEY` is set, otherwise local Ollama `qwen2.5:1.5b`, falling back to deterministic `RULES`) | M |
 | FR-PLN-04 | discard advisor output that fails schema or rule validation | M |
 | FR-PLN-05 | offer partial plans and report stranded pallets only when full rescue is impossible | M |
 | FR-DSP-01 | move cargo only after a dispatcher approves; moving cargo does not change total reserved pallets | M |
@@ -148,7 +149,7 @@ These are targets to measure on the development machine, not proven results.
 
 ### 3.4 Design constraints
 - PostgreSQL is the only source of truth. Redis data may be lost at any time without breaking a guarantee.
-- Multi-row capacity changes lock compartments with `SELECT ... FOR UPDATE` in ascending ID order. The incident row is locked before compartments.
+- Multi-row capacity changes run inside Prisma 7 transactions using optimistic CAS (`updateMany` with `version`, `health = 'HEALTHY'`, `reserved <= capacity - n`) in ascending numeric `BigInt(id)` order with bounded jittered retry. Competing dispatcher decisions use atomic CAS on `incident` (`version` + `audit_seq`) before compartment updates. Zero raw SQL runs in `apps/server/src`.
 - Database CHECK and unique constraints back the application rules.
 - Queue consumers are idempotent.
 

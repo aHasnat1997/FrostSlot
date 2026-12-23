@@ -76,6 +76,7 @@ async function main() {
     PORT: String(API_PORT),
     CORS_ORIGIN: WEB_URL,
     DEMO_MODE: "true",
+    AI_PROVIDER: "rules",
     OUTBOX_POLL_MS: "40",
     WORKER_BACKOFF_MS: "40",
   };

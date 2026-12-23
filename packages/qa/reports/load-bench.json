@@ -1,44 +1,45 @@
 {
-  "measuredAt": "2026-12-19T10:26:08.264Z",
+  "measuredAt": "2026-12-21T11:34:53.165Z",
   "environment": "single-host separate API & worker Bun processes (dist/*.mjs) + Docker Postgres 16 + Redis 7",
-  "tokenBucketShedding": {
+  "partnerRateLimitShedding": {
     "total": 2000,
     "concurrency": 100,
-    "durationMs": 139.34,
-    "rps": 14353.3,
-    "p50Ms": 4.44,
-    "p95Ms": 26.3,
-    "p99Ms": 43.78,
+    "durationMs": 1587.16,
+    "rps": 1260.1,
+    "p50Ms": 50.47,
+    "p95Ms": 300.3,
+    "p99Ms": 576.92,
     "statuses": {
-      "200": 10,
-      "429": 1990
+      "201": 10,
+      "409": 40,
+      "429": 1950
     }
   },
   "asyncBookingQueue": {
     "total": 500,
     "concurrency": 100,
-    "durationMs": 165.91,
-    "rps": 3013.6,
-    "p50Ms": 17.65,
-    "p95Ms": 80.43,
-    "p99Ms": 82.6,
+    "durationMs": 153.06,
+    "rps": 3266.7,
+    "p50Ms": 33.92,
+    "p95Ms": 50.86,
+    "p99Ms": 55.45,
     "statuses": {
-      "202": 211,
-      "409": 289
+      "202": 294,
+      "409": 206
     },
-    "workerDrainMs": 52.67,
-    "persistedShipments": 10,
-    "reservedPallets": 10,
+    "workerDrainMs": 1166.97,
+    "persistedShipments": 0,
+    "reservedPallets": 0,
     "oversold": false
   },
   "soldOutCacheShedding": {
     "total": 1000,
     "concurrency": 100,
-    "durationMs": 219.48,
-    "rps": 4556.3,
-    "p50Ms": 20.71,
-    "p95Ms": 29.93,
-    "p99Ms": 38.56,
+    "durationMs": 409.6,
+    "rps": 2441.4,
+    "p50Ms": 39.43,
+    "p95Ms": 47.64,
+    "p99Ms": 50.91,
     "statuses": {
       "409": 1000
     }

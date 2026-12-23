@@ -7,8 +7,11 @@ import { describe, expect, it } from "vitest";
 import {
   computeBookingPreview,
   computeFleetMetrics,
+  formatAllocationSummary,
+  formatDateTimeShort,
   formatSpoilageCountdown,
   generateRescuePlans,
+  toDateTimeLocalValue,
 } from "@/lib/fleet-metrics";
 import { addMinutesIso, createInitialMockState } from "@/mocks/seed-data";
 
@@ -29,11 +32,14 @@ describe("fleet-metrics utilities", () => {
   it("marks spoilage countdown urgent when under 10 minutes remain", () => {
     const urgent = formatSpoilageCountdown(addMinutesIso(FIXED_T, 8), FIXED_T);
     const normal = formatSpoilageCountdown(addMinutesIso(FIXED_T, 21), FIXED_T);
+    const expired = formatSpoilageCountdown(addMinutesIso(FIXED_T, 0), FIXED_T);
 
     expect(urgent.isUrgent).toBe(true);
-    expect(urgent.label).toBe("8m left");
+    expect(urgent.label).toMatch(/^Spoils at \d{2}:\d{2} · 8 min left$/);
     expect(normal.isUrgent).toBe(false);
-    expect(normal.label).toBe("21m left");
+    expect(normal.label).toMatch(/^Spoils at \d{2}:\d{2} · 21 min left$/);
+    expect(expired.isUrgent).toBe(true);
+    expect(expired.label).toMatch(/^Spoils at \d{2}:\d{2} · Expired$/);
   });
 
   it("previews booking only on undeparted trucks arriving before deadline", () => {
@@ -107,5 +113,21 @@ describe("fleet-metrics utilities", () => {
     expect(plans[0]?.moves).toEqual([
       { toTruckId: "TRK-01", toCompartmentId: "TRK-01-FROZEN", pallets: 2 },
     ]);
+  });
+
+  it("U9: formats single and split booking allocations cleanly without (+N) suffix", () => {
+    expect(formatAllocationSummary([{ truckId: "TRK-06", pallets: 1 }])).toBe("on TRK-06");
+    expect(
+      formatAllocationSummary([
+        { truckId: "TRK-01", pallets: 6 },
+        { truckId: "TRK-04", pallets: 2 },
+      ]),
+    ).toBe("split TRK-01 ×6, TRK-04 ×2");
+  });
+
+  it("U15: formats short locale-independent date+time and datetime-local values", () => {
+    const sample = new Date(2026, 11, 22, 23, 0);
+    expect(formatDateTimeShort(sample.toISOString())).toBe("Dec 22, 23:00");
+    expect(toDateTimeLocalValue(sample)).toBe("2026-12-22T23:00");
   });
 });

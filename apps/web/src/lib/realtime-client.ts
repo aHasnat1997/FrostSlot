@@ -19,6 +19,12 @@ export interface RealtimeHandlers {
     replay: boolean;
     body: Record<string, unknown>;
   }) => void;
+  onPlansReranked?: (payload: {
+    incidentId: string;
+    generation: number;
+    advisor: string;
+    advisorModel?: string | null;
+  }) => void;
 }
 
 let socket: Socket | null = null;
@@ -32,6 +38,9 @@ export function connectRealtimeClient(handlers: RealtimeHandlers): Socket {
     socket.on("console:snapshot", handlers.onSnapshot);
     if (handlers.onAsyncBookingResult) {
       socket.on("booking:async_result", handlers.onAsyncBookingResult);
+    }
+    if (handlers.onPlansReranked) {
+      socket.on("plans:reranked", handlers.onPlansReranked);
     }
     if (!socket.connected) {
       socket.connect();
@@ -54,6 +63,9 @@ export function connectRealtimeClient(handlers: RealtimeHandlers): Socket {
   socket.on("console:snapshot", handlers.onSnapshot);
   if (handlers.onAsyncBookingResult) {
     socket.on("booking:async_result", handlers.onAsyncBookingResult);
+  }
+  if (handlers.onPlansReranked) {
+    socket.on("plans:reranked", handlers.onPlansReranked);
   }
 
   return socket;

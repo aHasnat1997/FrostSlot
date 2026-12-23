@@ -98,18 +98,15 @@ export function formatSpoilageCountdown(
 ): { minutesRemaining: number; label: string; isUrgent: boolean } {
   const diffMs = new Date(deadlineIso).getTime() - now.getTime();
   const minutesRemaining = Math.max(0, Math.round(diffMs / 60_000));
+  const spoilsClock = formatClockTime(deadlineIso);
 
   if (minutesRemaining === 0) {
-    return { minutesRemaining: 0, label: "Expired", isUrgent: true };
+    return { minutesRemaining: 0, label: `Spoils at ${spoilsClock} · Expired`, isUrgent: true };
   }
-
-  const hours = Math.floor(minutesRemaining / 60);
-  const mins = minutesRemaining % 60;
-  const label = hours > 0 ? `${hours}h ${mins}m left` : `${mins}m left`;
 
   return {
     minutesRemaining,
-    label,
+    label: `Spoils at ${spoilsClock} · ${minutesRemaining} min left`,
     isUrgent: minutesRemaining < 10,
   };
 }
@@ -136,6 +133,59 @@ export function formatRelativeDeparture(
   const duration = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
 
   return departed ? `Departed ${duration} ago` : `Departs in ${duration}`;
+}
+
+/**
+ * Formats booking allocations without meaningless `(+N)` suffixes (U9).
+ * Single-truck: `"on TRK-06"`. Multi-truck: `"split TRK-01 ×6, TRK-04 ×2"`.
+ */
+export function formatAllocationSummary(
+  allocations: Array<{ truckId: string; pallets: number }>,
+): string {
+  if (allocations.length === 0) return "";
+  if (allocations.length === 1) {
+    return `on ${allocations[0]!.truckId}`;
+  }
+  return `split ${allocations.map((a) => `${a.truckId} ×${a.pallets}`).join(", ")}`;
+}
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/**
+ * Formats an ISO timestamp into a locale-independent `"Dec 22, 23:00"` string (U15).
+ */
+export function formatDateTimeShort(iso: string): string {
+  const date = new Date(iso);
+  const mon = SHORT_MONTHS[date.getMonth()] ?? "Jan";
+  const day = date.getDate();
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${mon} ${day}, ${hh}:${mm}`;
+}
+
+/**
+ * Formats a `Date` into an HTML `<input type="datetime-local">` value (`YYYY-MM-DDTHH:mm`).
+ */
+export function toDateTimeLocalValue(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mo = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mo}-${dd}T${hh}:${mm}`;
 }
 
 /**

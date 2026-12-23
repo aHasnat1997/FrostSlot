@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Search, Snowflake, Thermometer } from "lucide-react";
 
-import { formatClockTime } from "@/lib/fleet-metrics";
+import { formatClockTime, formatDateTimeShort } from "@/lib/fleet-metrics";
 import { cn } from "@/lib/utils";
 import { useConsoleStore } from "@/stores/useConsoleStore";
 import type { ShipmentStatus } from "@/types/cold-chain";
@@ -143,9 +143,7 @@ export function ShipmentsPage() {
                     <th className="px-4 py-2.5 text-[12px] font-semibold text-ink">Zone</th>
                     <th className="px-4 py-2.5 text-[12px] font-semibold text-ink">Pallets</th>
                     <th className="px-4 py-2.5 text-[12px] font-semibold text-ink">Allocation</th>
-                    <th className="px-4 py-2.5 text-[12px] font-semibold text-ink">
-                      Spoilage deadline
-                    </th>
+                    <th className="px-4 py-2.5 text-[12px] font-semibold text-ink">Deliver by</th>
                     <th className="px-4 py-2.5 text-[12px] font-semibold text-ink">Status</th>
                   </tr>
                 </thead>
@@ -196,7 +194,7 @@ export function ShipmentsPage() {
                             isRisk ? "text-danger" : "text-ink",
                           )}
                         >
-                          {formatClockTime(shipment.spoilageDeadline)}
+                          {formatDateTimeShort(shipment.spoilageDeadline)}
                         </td>
                         <td className="px-4 py-3">
                           <span
@@ -255,9 +253,9 @@ export function ShipmentsPage() {
               </header>
 
               <div className="flex items-center justify-between rounded-sm border border-line bg-background/50 px-3 py-2 text-[13px]">
-                <span className="text-muted-ink">Spoilage deadline</span>
+                <span className="text-muted-ink">Deliver by</span>
                 <span className="text-[14px] font-semibold text-ink tabular-nums">
-                  {formatClockTime(activeShipment.spoilageDeadline)}
+                  {formatDateTimeShort(activeShipment.spoilageDeadline)}
                 </span>
               </div>
 

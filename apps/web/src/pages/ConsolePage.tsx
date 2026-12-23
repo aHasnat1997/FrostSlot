@@ -12,6 +12,7 @@ import { RefreshCw, Snowflake, Thermometer } from "lucide-react";
 import { AuditTrailPanel } from "@/components/console/AuditTrailPanel";
 import { BookingDrawer } from "@/components/console/BookingDrawer";
 import { DemoToolsBar } from "@/components/console/DemoToolsBar";
+import { FlashSurgeResultCard } from "@/components/console/FlashSurgeResultCard";
 import { FleetKpiRow } from "@/components/console/FleetKpiRow";
 import { IncidentRescuePanel } from "@/components/console/IncidentRescuePanel";
 import { PartialRescueConfirmDialog } from "@/components/console/PartialRescueConfirmDialog";
@@ -31,14 +32,19 @@ export function ConsolePage() {
     activeIncidentId,
     selectedPlanId,
     auditEvents,
+    invariants,
     bookingDrawerOpen,
     bookingOutcome,
+    demoError,
     resetNotice,
     decisionOutcome,
     partialConfirmOpen,
     serverUnreachable,
     lastDemoSummary,
+    lastDemoStatus,
+    flashSurgeResult,
     isLoading,
+    dismissFlashSurgeResult,
     closeBookingDrawer,
     submitBooking,
     selectPlan,
@@ -103,6 +109,17 @@ export function ConsolePage() {
         </div>
       ) : null}
 
+      {demoError ? (
+        <div className="mb-4">
+          <StatusBanner
+            tone="destructive"
+            title={demoError.title}
+            message={demoError.message}
+            testId="demo-error-banner"
+          />
+        </div>
+      ) : null}
+
       {resetNotice && !bookingOutcome && !bookingDrawerOpen ? (
         <div className="mb-4">
           <StatusBanner
@@ -112,6 +129,10 @@ export function ConsolePage() {
             testId="demo-reset-banner"
           />
         </div>
+      ) : null}
+
+      {flashSurgeResult && !bookingDrawerOpen ? (
+        <FlashSurgeResultCard result={flashSurgeResult} onDismiss={dismissFlashSurgeResult} />
       ) : null}
 
       {bookingOutcome && !bookingDrawerOpen ? (
@@ -126,7 +147,10 @@ export function ConsolePage() {
                     ? "warning"
                     : "destructive"
             }
-            title={`${bookingOutcome.httpStatus} · ${bookingOutcome.kind.replaceAll("_", " ")}`}
+            title={
+              bookingOutcome.title ??
+              `${bookingOutcome.httpStatus} · ${bookingOutcome.kind.replaceAll("_", " ")}`
+            }
             message={bookingOutcome.message}
             testId="console-booking-status"
           />
@@ -137,7 +161,7 @@ export function ConsolePage() {
         {/* Bento Tiles 1–3: Top KPI Group (8 cols) */}
         <FleetKpiRow
           metrics={metrics}
-          activeIncident={activeIncident}
+          invariants={invariants}
           now={referenceNow}
           isLoading={isLoading}
         />
@@ -155,6 +179,10 @@ export function ConsolePage() {
           onReset={resetDemo}
           metrics={metrics}
           lastSummary={lastDemoSummary}
+          lastDemoStatus={demoError ? "error" : lastDemoStatus}
+          hasCompetingTarget={
+            activeIncident?.status === "AWAITING_APPROVAL" && activeIncident.plans.length >= 2
+          }
         />
 
         {/* Bento Tile 5: Fleet 2×3 Sub-Grid (8 cols) */}

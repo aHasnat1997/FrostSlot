@@ -64,13 +64,14 @@ Each suite's commits show the reviewer that tests came first.
 | TC-IDM-05 | Missing `Idempotency-Key` header | 400 `MISSING_IDEMPOTENCY_KEY` |
 | TC-IDM-06 | Duplicate `(partner_id, external_ref)` | 409 `DUPLICATE_EXTERNAL_REF` |
 | TC-IDM-07 | Client abort mid-flight, retry with same key | Exactly one shipment |
+| TC-IDM-08 | Same key with partner code then numeric `partner.id` | Replays original 201, not 422 `KEY_REUSED` |
 | TC-TRF-01 | Over the rate limit | 429 with `Retry-After` |
 | TC-TRF-02 | Cached sold-out lane | 409 without a transaction |
 | TC-TRF-03 | Capacity freed | Cache invalidated, booking succeeds |
 | TC-TRF-04 | Redis stopped | Booking still works |
 | TC-TRF-05 | Poisoned high availability cache | PostgreSQL locks prevent oversell |
-| TC-TB-01 | Per-browser Token Bucket (10 max, 1 cost, +1/10s) | 10 allowed, #11 returns 429 + `Retry-After`, refills +1/10s capped at 10, isolates clients, fails open |
 | TC-ASYNC-01 | `POST /api/bookings/async` burst (8 reqs on 4 slots) | 202 queued; BullMQ worker commits 4 atomically, zero oversell |
+| TC-ASYNC-02 | Async booking on sold-out lane | Worker writes `avail:{lane}:{zone} = "0"` with `AVAIL_CACHE_TTL_SEC` TTL |
 | TC-RT-01 | Socket.IO live console updates | Initial snapshot + live pushed update after booking with zero polling |
 | TC-ALT-01 | Valid alert | 202, alert and outbox rows exist |
 | TC-ALT-02 | Same `eventId` twice | One incident |
@@ -143,7 +144,7 @@ Use distinct partner IDs, or raise the rate limit in the test environment, so th
 | FR-INV-01, 02 | BKG-01, BKG-06, CON-01, CON-08 |
 | FR-BKG-01 to 04 | ALC-01 to 04, ALC-PROP-01, BKG-01 to 05, BKG-07, CON-02, CON-07, CON-08 |
 | FR-IDM-01 to 04 | IDM-01 to 07, ALT-02, CON-03, CON-04, CON-12 |
-| FR-TRF-01 to 03 | TRF-01 to 05, TB-01, IDM-03 |
+| FR-TRF-01 to 03 | TRF-01 to 05, IDM-03 |
 | FR-ALT-01 to 05 | ALT-01 to 09, CON-12 |
 | FR-PLN-01 to 05 | PLN-01 to 07, PLN-ADV-01, PLN-PROP-01, PLN-INT-01 to 03 |
 | FR-DSP-01 to 05 | DSP-01 to 06, CON-05, CON-06, CON-11, CON-13, CON-14 |

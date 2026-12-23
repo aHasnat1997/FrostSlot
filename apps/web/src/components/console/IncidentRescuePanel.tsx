@@ -45,8 +45,22 @@ export interface IncidentRescuePanelProps {
 function mapDecisionTone(kind: DecisionOutcome["kind"]): StatusBannerTone {
   if (kind === "APPROVED" || kind === "PICKED_UP" || kind === "OVERRIDDEN") return "success";
   if (kind === "REPLANNED") return "info";
-  if (kind === "STALE_PLAN") return "warning";
+  if (kind === "STALE_PLAN" || kind === "PRECONDITION") return "warning";
   return "destructive";
+}
+
+/** Formats the advisor attribution chip for a rescue plan list. */
+export function formatAdvisorChip(advisor?: string, advisorModel?: string | null): string {
+  if (advisor === "LLM" && advisorModel?.startsWith("gemini/")) {
+    return `Ranked by: Gemini (${advisorModel.slice("gemini/".length)})`;
+  }
+  if (advisor === "LLM" && advisorModel?.startsWith("ollama/")) {
+    return `Ranked by: Local LLM (${advisorModel.slice("ollama/".length)})`;
+  }
+  if (advisor === "LLM" && advisorModel) {
+    return `Ranked by: LLM (${advisorModel})`;
+  }
+  return "Ranked by: Rules (AI unavailable)";
 }
 
 /**
@@ -106,7 +120,7 @@ export function IncidentRescuePanel({
     <section
       aria-labelledby="incidents-heading"
       data-testid="incident-panel"
-      className="order-2 flex flex-col justify-between gap-4 rounded-md border border-line bg-surface p-4 shadow-sm lg:order-none lg:col-span-4 lg:row-span-2"
+      className="order-2 flex flex-col justify-start gap-4 rounded-md border border-line bg-surface p-4 shadow-sm lg:order-none lg:col-span-4 lg:row-span-2"
     >
       <div className="flex flex-col gap-3">
         <header className="flex items-center justify-between border-b border-line pb-3">
@@ -180,6 +194,18 @@ export function IncidentRescuePanel({
               {incident.truckId} · {incident.zone} rescue plans ({incident.palletsAtRisk}{" "}
               {incident.palletsAtRisk === 1 ? "pallet" : "pallets"})
             </legend>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                data-testid="advisor-chip"
+                className="inline-flex items-center rounded-sm border border-line bg-background px-2 py-0.5 text-[11px] font-semibold text-ink"
+              >
+                {formatAdvisorChip(incident.plans[0]?.advisor, incident.plans[0]?.advisorModel)}
+              </span>
+              <span className="text-[11px] text-muted-ink">
+                AI only ranks and explains validated plans — human approval required.
+              </span>
+            </div>
 
             {incident.plans.map((plan) => {
               const isSelected = selectedPlanId === plan.id;
@@ -257,6 +283,12 @@ export function IncidentRescuePanel({
                       </span>
                     ) : null}
                   </div>
+
+                  {plan.explanation ? (
+                    <p className="mt-1.5 text-[12px] leading-[17px] text-muted-ink">
+                      {plan.explanation}
+                    </p>
+                  ) : null}
                 </label>
               );
             })}
@@ -269,7 +301,10 @@ export function IncidentRescuePanel({
         )}
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-line pt-3">
+      <div
+        data-testid="incident-actions"
+        className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface/95 pt-3 backdrop-blur-xs"
+      >
         {incident.status === "AWAITING_APPROVAL" ? (
           <button
             type="button"

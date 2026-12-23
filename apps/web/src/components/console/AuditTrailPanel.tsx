@@ -31,6 +31,9 @@ function getOutcomeStyle(action: string): { label: string; className: string } {
   if (action === "CARGO_PICKED_UP" || action === "PICKUP_COMPLETED") {
     return { label: "Completed", className: "text-success" };
   }
+  if (action === "IDEMPOTENT_REPLAY_BATCH") {
+    return { label: "Replayed", className: "text-primary" };
+  }
   return { label: "Recorded", className: "text-primary" };
 }
 

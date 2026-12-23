@@ -7,27 +7,14 @@ import {
 } from "@nestjs/common";
 import type { Response } from "express";
 
-const PG_UNAVAILABLE_CODES = new Set([
-  "57P01", // admin_shutdown
-  "57P02", // crash_shutdown
-  "57P03", // cannot_connect_now
-  "08006", // connection_failure
-  "08003", // connection_does_not_exist
-  "08001", // sqlclient_unable_to_establish_sqlconnection
-  "ECONNREFUSED",
-  "ETIMEDOUT",
-  "ECONNRESET",
-]);
-
-function extractErrorCode(err: unknown): string | undefined {
-  if (typeof err !== "object" || err === null) return undefined;
-  const code = (err as { code?: unknown }).code;
-  return typeof code === "string" ? code : undefined;
-}
+import {
+  extractDriverErrorCode,
+  isPgOrPrismaUnavailable,
+} from "./prisma-errors";
 
 /**
- * Translates PostgreSQL disconnect/shutdown errors into clean HTTP 503 responses
- * and invalid bigint syntax (`22P02`) into clean HTTP 400 responses.
+ * Translates PostgreSQL/Prisma disconnect/shutdown errors into clean HTTP 503
+ * responses and invalid bigint syntax (`22P02`) into clean HTTP 400 responses.
  */
 @Catch()
 export class PgErrorFilter implements ExceptionFilter {
@@ -39,7 +26,7 @@ export class PgErrorFilter implements ExceptionFilter {
       return;
     }
 
-    const code = extractErrorCode(exception);
+    const code = extractDriverErrorCode(exception);
     if (code === "22P02") {
       res.status(HttpStatus.BAD_REQUEST).json({
         code: "INVALID_ID",
@@ -48,7 +35,7 @@ export class PgErrorFilter implements ExceptionFilter {
       return;
     }
 
-    if (code && PG_UNAVAILABLE_CODES.has(code)) {
+    if (isPgOrPrismaUnavailable(exception)) {
       res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
         code: "DB_UNAVAILABLE",
         message: "Database temporarily unavailable; please retry",

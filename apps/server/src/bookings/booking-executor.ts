@@ -1,8 +1,37 @@
-import { createHash } from "node:crypto";
+import type { PrismaClient } from "@FrostSlot/db";
 import { allocatePallets, type CandidateCompartment } from "@FrostSlot/domain";
-import type { Pool } from "pg";
+import { env } from "@FrostSlot/env/server";
 
+import { isPgCheckViolation, isPrismaUniqueViolation } from "../common/prisma-errors";
+import { computeBookingRequestHash } from "./booking-request";
 import type { BookingResponse } from "./bookings.service";
+
+export { computeBookingRequestHash, parseBookingRequest, type ParsedBookingRequest } from "./booking-request";
+
+export interface ExecuteBookingTxParams {
+  partnerId: number;
+  partnerCode: string;
+  laneId: number;
+  laneCode: string;
+  idempotencyKey: string;
+  requestHash: string;
+  zone: "CHILLED" | "FROZEN";
+  pallets: number;
+  deliverBy: Date;
+  externalRef: string;
+  now: Date;
+  async?: boolean;
+  maxAttempts?: number;
+}
+
+export type BookingTxOutcome =
+  | { kind: "created"; body: BookingResponse; soldOut: boolean }
+  | { kind: "replay"; status: number; body: BookingResponse }
+  | { kind: "key_reused" }
+  | { kind: "duplicate_ref"; externalRef: string }
+  | { kind: "in_progress" }
+  | { kind: "contention" }
+  | { kind: "insufficient"; requested: number; available: number; soldOut: boolean };
 
 export interface AsyncBookingJobPayload {
   idempotencyKey: string;
@@ -31,332 +60,437 @@ export interface AsyncBookingJobResult {
   zone: "CHILLED" | "FROZEN";
 }
 
-interface CandidateRow {
-  id: string;
-  truckCode: string;
-  laneId: number;
-  zone: "CHILLED" | "FROZEN";
-  capacity: number;
-  reserved: number;
-  health: "HEALTHY" | "FAILED";
-  tripStatus: "SCHEDULED" | "EN_ROUTE" | "COMPLETED" | "CANCELLED";
-  departsAt: Date;
-  eta: Date;
+class StaleCapacityError extends Error {
+  constructor() {
+    super("Stale compartment capacity version during optimistic reservation");
+  }
 }
 
-function isPgUniqueViolation(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    (err as { code?: unknown }).code === "23505"
-  );
+export const IDEMPOTENCY_LEASE_MS = 30_000;
+
+async function claimIdempotencyKey(
+  prisma: PrismaClient,
+  params: ExecuteBookingTxParams,
+): Promise<{ claimed: true } | { claimed: false; outcome: BookingTxOutcome }> {
+  const expiresAt = new Date(params.now.getTime() + 24 * 60 * 60 * 1_000);
+  const leaseExpiresAt = new Date(params.now.getTime() + IDEMPOTENCY_LEASE_MS);
+  const pollDeadline = Date.now() + 2_500;
+
+  while (Date.now() <= pollDeadline) {
+    try {
+      await prisma.idempotency_key.create({
+        data: {
+          partner_id: params.partnerId,
+          key: params.idempotencyKey,
+          request_hash: params.requestHash,
+          created_at: params.now,
+          expires_at: expiresAt,
+          lease_expires_at: leaseExpiresAt,
+        },
+      });
+      return { claimed: true };
+    } catch (err) {
+      if (!isPrismaUniqueViolation(err)) throw err;
+    }
+
+    const existing = await prisma.idempotency_key.findUnique({
+      where: {
+        partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },
+      },
+      select: {
+        request_hash: true,
+        response_status: true,
+        response_body: true,
+        expires_at: true,
+        lease_expires_at: true,
+      },
+    });
+
+    if (!existing) {
+      continue;
+    }
+    if (existing.expires_at.getTime() <= params.now.getTime()) {
+      await prisma.idempotency_key.deleteMany({
+        where: {
+          partner_id: params.partnerId,
+          key: params.idempotencyKey,
+          expires_at: { lte: params.now },
+        },
+      });
+      continue;
+    }
+    if (
+      existing.response_status === null &&
+      existing.lease_expires_at !== null &&
+      existing.lease_expires_at.getTime() <= params.now.getTime()
+    ) {
+      const reclaimed = await prisma.idempotency_key.updateMany({
+        where: {
+          partner_id: params.partnerId,
+          key: params.idempotencyKey,
+          response_status: null,
+          lease_expires_at: existing.lease_expires_at,
+        },
+        data: {
+          request_hash: params.requestHash,
+          lease_expires_at: new Date(params.now.getTime() + IDEMPOTENCY_LEASE_MS),
+          expires_at: expiresAt,
+        },
+      });
+      if (reclaimed.count === 1) {
+        return { claimed: true };
+      }
+      continue;
+    }
+    if (existing.request_hash !== params.requestHash) {
+      return { claimed: false, outcome: { kind: "key_reused" } };
+    }
+    if (existing.response_status !== null && existing.response_body !== null) {
+      return {
+        claimed: false,
+        outcome: {
+          kind: "replay",
+          status: existing.response_status,
+          body: existing.response_body as unknown as BookingResponse,
+        },
+      };
+    }
+
+    // Pending claim from a concurrent identical request (`TC-CON-03`); wait briefly.
+    await new Promise<void>((resolve) => setTimeout(resolve, 15 + Math.floor(Math.random() * 15)));
+  }
+
+  return { claimed: false, outcome: { kind: "in_progress" } };
 }
 
 /**
- * Executes a queued async booking job inside one atomic PostgreSQL transaction
- * using the exact same `ORDER BY tc.id FOR UPDATE OF tc` locking, idempotency
- * claim, `external_ref` uniqueness, and `BOOKING_CREATED` audit invariants as
- * the synchronous `POST /api/bookings` path.
+ * Single authoritative Prisma booking transaction (P1 OCC + ascending BigInt ID
+ * update order, P2 short idempotency claim tx, success-only key storage).
  */
+export async function executeBookingTx(
+  prisma: PrismaClient,
+  params: ExecuteBookingTxParams,
+): Promise<BookingTxOutcome> {
+  const claim = await claimIdempotencyKey(prisma, params);
+  if (!claim.claimed) return claim.outcome;
+
+  const maxAttempts =
+    params.maxAttempts !== undefined
+      ? Math.max(0, params.maxAttempts)
+      : Math.max(3, env.BOOKING_CONCURRENCY_LIMIT);
+  let releaseClaim = true;
+
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const outcome = await prisma.$transaction(
+          async (tx): Promise<BookingTxOutcome> => {
+            const dupExt = await tx.shipment.findFirst({
+              where: { partner_id: params.partnerId, external_ref: params.externalRef },
+              select: { id: true },
+            });
+            if (dupExt) {
+              return { kind: "duplicate_ref", externalRef: params.externalRef };
+            }
+
+            const rows = await tx.trip_compartment.findMany({
+              where: {
+                lane_id: params.laneId,
+                zone: params.zone,
+                health: "HEALTHY",
+                trip: {
+                  lane_id: params.laneId,
+                  status: "SCHEDULED",
+                  departs_at: { gt: params.now },
+                },
+              },
+              include: { trip: { include: { truck: { select: { code: true } } } } },
+              orderBy: { id: "asc" },
+            });
+
+            const versionById = new Map<string, { version: number; capacity: number; truckCode: string }>();
+            const candidates: CandidateCompartment[] = [];
+            let totalFreeOnLane = 0;
+            for (const row of rows) {
+              const free = Math.max(0, row.capacity - row.reserved);
+              totalFreeOnLane += free;
+              const idStr = row.id.toString();
+              versionById.set(idStr, {
+                version: row.version,
+                capacity: row.capacity,
+                truckCode: row.trip.truck.code,
+              });
+              if (free > 0 && row.trip.eta.getTime() <= params.deliverBy.getTime()) {
+                candidates.push({
+                  id: idStr,
+                  truckId: row.trip.truck.code,
+                  laneId: String(row.lane_id),
+                  zone: row.zone,
+                  capacity: row.capacity,
+                  reserved: row.reserved,
+                  health: row.health,
+                  tripStatus: row.trip.status,
+                  departsAt: row.trip.departs_at,
+                  eta: row.trip.eta,
+                });
+              }
+            }
+
+            const allocResult = allocatePallets({
+              laneId: String(params.laneId),
+              zone: params.zone,
+              pallets: params.pallets,
+              now: params.now,
+              deliverBy: params.deliverBy,
+              candidates,
+            });
+
+            if (!allocResult.ok) {
+              return {
+                kind: "insufficient",
+                requested: allocResult.requested,
+                available: allocResult.available,
+                soldOut: totalFreeOnLane === 0,
+              };
+            }
+
+            // Lock/update rows strictly in ascending numeric BigInt id order to prevent deadlocks.
+            const sortedAllocs = [...allocResult.allocations].sort((a, b) =>
+              BigInt(a.compartmentId) < BigInt(b.compartmentId)
+                ? -1
+                : BigInt(a.compartmentId) > BigInt(b.compartmentId)
+                  ? 1
+                  : 0,
+            );
+
+            for (const alloc of sortedAllocs) {
+              const meta = versionById.get(alloc.compartmentId)!;
+              const updated = await tx.trip_compartment.updateMany({
+                where: {
+                  id: BigInt(alloc.compartmentId),
+                  health: "HEALTHY",
+                  reserved: { lte: meta.capacity - alloc.pallets },
+                },
+                data: {
+                  reserved: { increment: alloc.pallets },
+                  version: { increment: 1 },
+                },
+              });
+              if (updated.count !== 1) {
+                throw new StaleCapacityError();
+              }
+            }
+
+            const shipment = await tx.shipment.create({
+              data: {
+                partner_id: params.partnerId,
+                external_ref: params.externalRef,
+                lane_id: params.laneId,
+                zone: params.zone,
+                pallets: params.pallets,
+                deliver_by: params.deliverBy,
+                status: "BOOKED",
+                booked_at: params.now,
+              },
+              select: { id: true, code: true, pallets: true, zone: true, status: true },
+            });
+
+            // Insert one row at a time so DB fault-injection trigger (`TC-BKG-05`) fires accurately.
+            for (const alloc of allocResult.allocations) {
+              await tx.allocation.create({
+                data: {
+                  shipment_id: shipment.id,
+                  trip_compartment_id: BigInt(alloc.compartmentId),
+                  zone: params.zone,
+                  lane_id: params.laneId,
+                  pallets: alloc.pallets,
+                  status: "ACTIVE",
+                  created_at: params.now,
+                },
+              });
+            }
+
+            const responseBody: BookingResponse = {
+              id: shipment.id.toString(),
+              code: shipment.code,
+              pallets: shipment.pallets,
+              zone: shipment.zone,
+              status: shipment.status,
+              allocations: allocResult.allocations.map((alloc) => ({
+                compartmentId: alloc.compartmentId,
+                truckCode: versionById.get(alloc.compartmentId)?.truckCode ?? alloc.truckId,
+                pallets: alloc.pallets,
+              })),
+            };
+
+            const details: Record<string, unknown> = {
+              shipmentCode: shipment.code,
+              pallets: shipment.pallets,
+              zone: shipment.zone,
+              allocations: responseBody.allocations,
+            };
+            if (params.async) details.async = true;
+
+            await tx.audit_event.create({
+              data: {
+                occurred_at: params.now,
+                shipment_id: shipment.id,
+                actor: params.partnerCode,
+                action: "BOOKING_CREATED",
+                outcome: "ACCEPTED",
+                details: details as object,
+              },
+            });
+
+            await tx.idempotency_key.update({
+              where: {
+                partner_id_key: { partner_id: params.partnerId, key: params.idempotencyKey },
+              },
+              data: {
+                response_status: 201,
+                response_body: responseBody as unknown as object,
+                shipment_id: shipment.id,
+                lease_expires_at: null,
+              },
+            });
+
+            return {
+              kind: "created",
+              body: responseBody,
+              soldOut: totalFreeOnLane - params.pallets <= 0,
+            };
+          },
+          { isolationLevel: "ReadCommitted", maxWait: 10_000, timeout: 15_000 },
+        );
+
+        if (outcome.kind === "created") {
+          releaseClaim = false;
+        }
+        return outcome;
+      } catch (err) {
+        if (err instanceof StaleCapacityError) {
+          if (attempt < maxAttempts) {
+            await new Promise<void>((r) => setTimeout(r, 1 + Math.floor(Math.random() * 4)));
+            continue;
+          }
+          return { kind: "contention" };
+        }
+        if (isPrismaUniqueViolation(err)) {
+          return { kind: "duplicate_ref", externalRef: params.externalRef };
+        }
+        if (isPgCheckViolation(err)) {
+          return { kind: "insufficient", requested: params.pallets, available: 0, soldOut: false };
+        }
+        throw err;
+      }
+    }
+    return { kind: "contention" };
+  } finally {
+    if (releaseClaim) {
+      await prisma.idempotency_key
+        .deleteMany({
+          where: {
+            partner_id: params.partnerId,
+            key: params.idempotencyKey,
+            response_status: null,
+          },
+        })
+        .catch(() => {});
+    }
+  }
+}
+
 export async function processBookingJob(
   payload: AsyncBookingJobPayload,
-  options: { pool: Pool; clock: () => Date },
+  options: {
+    prisma: PrismaClient;
+    clock: () => Date;
+    setSoldOut?: (laneCode: string, zone: string, ttlSec: number) => Promise<void>;
+    maxAttempts?: number;
+  },
 ): Promise<AsyncBookingJobResult> {
   const now = options.clock();
   const deliverBy = new Date(payload.deliverBy);
-  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1_000);
   const requestHash =
     payload.requestHash ||
-    createHash("sha256")
-      .update(
-        JSON.stringify({
-          partnerCode: payload.partnerCode,
-          originHub: payload.originHub,
-          destinationHub: payload.destinationHub,
-          zone: payload.zone,
-          pallets: payload.pallets,
-          deliverBy: deliverBy.toISOString(),
-          externalRef: payload.externalRef,
-        }),
-      )
-      .digest("hex");
+    computeBookingRequestHash({
+      partnerId: payload.partnerId,
+      originHub: payload.originHub,
+      destinationHub: payload.destinationHub,
+      zone: payload.zone,
+      pallets: payload.pallets,
+      deliverBy,
+      externalRef: payload.externalRef,
+    });
 
-  const client = await options.pool.connect();
-  let inTx = false;
-  try {
-    await client.query("BEGIN");
-    inTx = true;
+  const outcome = await executeBookingTx(options.prisma, {
+    partnerId: payload.partnerId,
+    partnerCode: payload.partnerCode,
+    laneId: payload.laneId,
+    laneCode: payload.laneCode,
+    idempotencyKey: payload.idempotencyKey,
+    requestHash,
+    zone: payload.zone,
+    pallets: payload.pallets,
+    deliverBy,
+    externalRef: payload.externalRef,
+    now,
+    async: true,
+    maxAttempts: options.maxAttempts,
+  });
 
-    await client.query(
-      `DELETE FROM idempotency_key
-       WHERE partner_id = $1 AND key = $2 AND expires_at <= $3`,
-      [payload.partnerId, payload.idempotencyKey, now],
-    );
-
-    const claimRes = await client.query<{ key: string }>(
-      `INSERT INTO idempotency_key (partner_id, key, request_hash, created_at, expires_at)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (partner_id, key) DO NOTHING
-       RETURNING key`,
-      [payload.partnerId, payload.idempotencyKey, requestHash, now, expiresAt],
-    );
-
-    if (claimRes.rows.length === 0) {
-      const existing = await client.query<{
-        request_hash: string;
-        response_status: number | null;
-        response_body: BookingResponse | null;
-      }>(
-        `SELECT request_hash, response_status, response_body
-         FROM idempotency_key
-         WHERE partner_id = $1 AND key = $2
-         FOR UPDATE`,
-        [payload.partnerId, payload.idempotencyKey],
-      );
-      const row = existing.rows[0];
-      if (!row || row.request_hash !== requestHash) {
-        await client.query("ROLLBACK");
-        inTx = false;
-        return {
-          status: 422,
-          replay: false,
-          clientId: payload.clientId,
-          laneCode: payload.laneCode,
-          zone: payload.zone,
-          body: {
-            code: "KEY_REUSED",
-            message: "Idempotency-Key was already used with a different request payload",
-          },
-        };
+  switch (outcome.kind) {
+    case "created":
+      if (outcome.soldOut && options.setSoldOut) {
+        await options.setSoldOut(payload.laneCode, payload.zone, env.AVAIL_CACHE_TTL_SEC);
       }
-      if (row.response_status !== null && row.response_body !== null) {
-        await client.query("ROLLBACK");
-        inTx = false;
-        return {
-          status: row.response_status,
-          replay: true,
-          clientId: payload.clientId,
-          laneCode: payload.laneCode,
-          zone: payload.zone,
-          body: row.response_body as unknown as Record<string, unknown>,
-        };
-      }
-    }
-
-    const dupExtRes = await client.query<{ id: string }>(
-      `SELECT id::text AS id
-       FROM shipment
-       WHERE partner_id = $1 AND external_ref = $2
-       LIMIT 1`,
-      [payload.partnerId, payload.externalRef],
-    );
-    if (dupExtRes.rows.length > 0) {
-      await client.query("ROLLBACK");
-      inTx = false;
       return {
-        status: 409,
+        status: 201,
+        replay: false,
+        soldOut: outcome.soldOut,
+        clientId: payload.clientId,
+        laneCode: payload.laneCode,
+        zone: payload.zone,
+        body: outcome.body as unknown as Record<string, unknown>,
+      };
+    case "replay":
+      return { status: outcome.status, replay: true, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: outcome.body as unknown as Record<string, unknown> };
+    case "key_reused":
+      return { status: 422, replay: false, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: { code: "KEY_REUSED", message: "Idempotency-Key was already used with a different request payload" } };
+    case "duplicate_ref":
+      return { status: 409, replay: false, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: { code: "DUPLICATE_EXTERNAL_REF", message: `Duplicate externalRef: ${outcome.externalRef}` } };
+    case "in_progress":
+      return { status: 409, replay: false, clientId: payload.clientId, laneCode: payload.laneCode, zone: payload.zone, body: { code: "IN_PROGRESS", message: "Booking with this Idempotency-Key is currently in progress" } };
+    case "contention":
+      return {
+        status: 503,
         replay: false,
         clientId: payload.clientId,
         laneCode: payload.laneCode,
         zone: payload.zone,
         body: {
-          code: "DUPLICATE_EXTERNAL_REF",
-          message: `Duplicate externalRef: ${payload.externalRef}`,
+          code: "CONTENTION_RETRY",
+          message: "High contention on compartment capacity; please retry",
+          retryAfter: 1,
         },
       };
-    }
-
-    const candidatesRes = await client.query<CandidateRow>(
-      `SELECT
-         tc.id::text AS id,
-         tr.code AS "truckCode",
-         tc.lane_id AS "laneId",
-         tc.zone AS zone,
-         tc.capacity AS capacity,
-         tc.reserved AS reserved,
-         tc.health AS health,
-         t.status AS "tripStatus",
-         t.departs_at AS "departsAt",
-         t.eta AS eta
-       FROM trip t
-       JOIN truck tr ON tr.id = t.truck_id
-       JOIN trip_compartment tc ON tc.trip_id = t.id
-       WHERE t.lane_id = $1
-         AND t.status = 'SCHEDULED'
-         AND t.departs_at > $2
-         AND t.eta <= $3
-         AND tc.zone = $4
-         AND tc.health = 'HEALTHY'
-         AND tc.reserved < tc.capacity
-       ORDER BY tc.id
-       FOR UPDATE OF tc`,
-      [payload.laneId, now, deliverBy, payload.zone],
-    );
-
-    const truckCodeByCompId = new Map<string, string>();
-    const domainCandidates: CandidateCompartment[] = candidatesRes.rows.map((row) => {
-      truckCodeByCompId.set(row.id, row.truckCode);
-      return {
-        id: row.id,
-        truckId: row.truckCode,
-        laneId: String(row.laneId),
-        zone: row.zone,
-        capacity: Number(row.capacity),
-        reserved: Number(row.reserved),
-        health: row.health,
-        tripStatus: row.tripStatus,
-        departsAt: new Date(row.departsAt),
-        eta: new Date(row.eta),
-      };
-    });
-
-    const allocationResult = allocatePallets({
-      laneId: String(payload.laneId),
-      zone: payload.zone,
-      pallets: payload.pallets,
-      now,
-      deliverBy,
-      candidates: domainCandidates,
-    });
-
-    if (!allocationResult.ok) {
-      const freeRes = await client.query<{ free: string }>(
-        `SELECT COALESCE(SUM(tc.capacity - tc.reserved), 0)::text AS free
-         FROM trip t
-         JOIN trip_compartment tc ON tc.trip_id = t.id
-         WHERE t.lane_id = $1
-           AND t.status = 'SCHEDULED'
-           AND t.departs_at > $2
-           AND tc.zone = $3
-           AND tc.health = 'HEALTHY'`,
-        [payload.laneId, now, payload.zone],
-      );
-      const totalFree = Number(freeRes.rows[0]?.free ?? "0");
-      await client.query("ROLLBACK");
-      inTx = false;
+    case "insufficient":
+      if (outcome.soldOut && options.setSoldOut) {
+        await options.setSoldOut(payload.laneCode, payload.zone, env.AVAIL_CACHE_TTL_SEC);
+      }
       return {
         status: 409,
         replay: false,
-        soldOut: totalFree === 0,
+        soldOut: outcome.soldOut,
         clientId: payload.clientId,
         laneCode: payload.laneCode,
         zone: payload.zone,
         body: {
           code: "INSUFFICIENT_CAPACITY",
-          message: `Only ${allocationResult.available} of ${payload.pallets} ${payload.zone.toLowerCase()} pallets can arrive before deadline. Nothing was reserved.`,
-          requested: payload.pallets,
-          available: allocationResult.available,
+          message: `Only ${outcome.available} of ${outcome.requested} ${payload.zone.toLowerCase()} pallets can arrive before deadline. Nothing was reserved.`,
+          requested: outcome.requested,
+          available: outcome.available,
         },
       };
-    }
-
-    const shipmentRes = await client.query<{
-      id: string;
-      code: string;
-      pallets: number;
-      zone: "CHILLED" | "FROZEN";
-      status: string;
-    }>(
-      `INSERT INTO shipment (
-         partner_id, external_ref, lane_id, zone, pallets, deliver_by, status, booked_at
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, 'BOOKED', $7)
-       RETURNING id::text AS id, code, pallets, zone, status`,
-      [
-        payload.partnerId,
-        payload.externalRef,
-        payload.laneId,
-        payload.zone,
-        payload.pallets,
-        deliverBy,
-        now,
-      ],
-    );
-    const shipment = shipmentRes.rows[0]!;
-
-    for (const alloc of allocationResult.allocations) {
-      await client.query(
-        `UPDATE trip_compartment
-         SET reserved = reserved + $1, version = version + 1
-         WHERE id = $2::bigint`,
-        [alloc.pallets, alloc.compartmentId],
-      );
-
-      await client.query(
-        `INSERT INTO allocation (shipment_id, trip_compartment_id, zone, lane_id, pallets, status, created_at)
-         VALUES ($1::bigint, $2::bigint, $3, $4, $5, 'ACTIVE', $6)`,
-        [shipment.id, alloc.compartmentId, payload.zone, payload.laneId, alloc.pallets, now],
-      );
-    }
-
-    const responseBody: BookingResponse = {
-      id: shipment.id,
-      code: shipment.code,
-      pallets: Number(shipment.pallets),
-      zone: shipment.zone,
-      status: shipment.status,
-      allocations: allocationResult.allocations.map((alloc) => ({
-        compartmentId: alloc.compartmentId,
-        truckCode: truckCodeByCompId.get(alloc.compartmentId) ?? alloc.truckId,
-        pallets: alloc.pallets,
-      })),
-    };
-
-    await client.query(
-      `INSERT INTO audit_event (
-         occurred_at, shipment_id, actor, action, outcome, details
-       )
-       VALUES ($1, $2::bigint, $3, 'BOOKING_CREATED', 'ACCEPTED', $4::jsonb)`,
-      [
-        now,
-        shipment.id,
-        payload.partnerCode,
-        JSON.stringify({
-          shipmentCode: shipment.code,
-          pallets: Number(shipment.pallets),
-          zone: shipment.zone,
-          allocations: responseBody.allocations,
-          async: true,
-        }),
-      ],
-    );
-
-    await client.query(
-      `UPDATE idempotency_key
-       SET response_status = 201, response_body = $1::jsonb, shipment_id = $2::bigint
-       WHERE partner_id = $3 AND key = $4`,
-      [JSON.stringify(responseBody), shipment.id, payload.partnerId, payload.idempotencyKey],
-    );
-
-    await client.query("COMMIT");
-    inTx = false;
-    return {
-      status: 201,
-      replay: false,
-      clientId: payload.clientId,
-      laneCode: payload.laneCode,
-      zone: payload.zone,
-      body: responseBody as unknown as Record<string, unknown>,
-    };
-  } catch (err) {
-    if (inTx) {
-      await client.query("ROLLBACK").catch(() => {});
-    }
-    if (isPgUniqueViolation(err)) {
-      return {
-        status: 409,
-        replay: false,
-        clientId: payload.clientId,
-        laneCode: payload.laneCode,
-        zone: payload.zone,
-        body: {
-          code: "DUPLICATE_EXTERNAL_REF",
-          message: `Duplicate externalRef: ${payload.externalRef}`,
-        },
-      };
-    }
-    throw err;
-  } finally {
-    client.release();
   }
 }

@@ -31,6 +31,12 @@ export async function stopService(
   service: string,
   options?: ComposeOptions,
 ): Promise<void> {
+  const overrideContainer =
+    service === "test-redis" ? process.env.QA_REDIS_CONTAINER?.trim() : "";
+  if (overrideContainer) {
+    await execFileAsync("docker", ["stop", overrideContainer], { cwd: REPO_ROOT });
+    return;
+  }
   const args = [...getComposeArgs(options?.composeFile), "stop", service];
   await execFileAsync("docker", args, { cwd: REPO_ROOT });
 }
@@ -45,9 +51,39 @@ export async function startService(
   service: string,
   options?: ComposeOptions,
 ): Promise<void> {
+  const overrideContainer =
+    service === "test-redis" ? process.env.QA_REDIS_CONTAINER?.trim() : "";
+  if (overrideContainer) {
+    await execFileAsync("docker", ["start", overrideContainer], { cwd: REPO_ROOT });
+    await waitForRedisContainerHealthy(overrideContainer, options?.timeoutMs ?? 30_000);
+    return;
+  }
   const args = [...getComposeArgs(options?.composeFile), "start", service];
   await execFileAsync("docker", args, { cwd: REPO_ROOT });
   await waitForServiceHealthy(service, options);
+}
+
+async function waitForRedisContainerHealthy(
+  container: string,
+  timeoutMs: number,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const { stdout } = await execFileAsync(
+        "docker",
+        ["exec", container, "redis-cli", "ping"],
+        { cwd: REPO_ROOT },
+      );
+      if (stdout.trim() === "PONG") {
+        return;
+      }
+    } catch {
+      // Still booting.
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`Timed out waiting for Redis container "${container}" to respond PONG`);
 }
 
 /**

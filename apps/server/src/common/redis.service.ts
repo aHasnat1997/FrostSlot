@@ -4,66 +4,6 @@ import Redis from "ioredis";
 
 export const REALTIME_CHANNEL = "frostslot:realtime:events";
 
-/**
- * Atomic Redis Lua Token Bucket script (`KEYS[1] = tb:{clientId}`).
- * ARGV: [capacity, refillIntervalMs, nowMs, cost]
- * Returns: [allowed (0|1), remainingTokens, retryAfterSec]
- *
- * - Initializes bucket at `capacity` (max tokens, e.g. 10).
- * - Refills `floor(elapsed / refillIntervalMs)` tokens, strictly capped at `capacity`.
- * - Consumes `cost` (e.g. 1) atomically when enough tokens exist.
- */
-const TOKEN_BUCKET_LUA = `
-local key = KEYS[1]
-local capacity = tonumber(ARGV[1])
-local refill_ms = tonumber(ARGV[2])
-local now_ms = tonumber(ARGV[3])
-local cost = tonumber(ARGV[4])
-
-local data = redis.call("HMGET", key, "tokens", "last_refill_ms")
-local tokens = tonumber(data[1])
-local last_refill_ms = tonumber(data[2])
-
-if tokens == nil or last_refill_ms == nil then
-  tokens = capacity
-  last_refill_ms = now_ms
-else
-  local elapsed = now_ms - last_refill_ms
-  if elapsed > 0 then
-    local refill_count = math.floor(elapsed / refill_ms)
-    if refill_count > 0 then
-      tokens = math.min(capacity, tokens + refill_count)
-      last_refill_ms = last_refill_ms + (refill_count * refill_ms)
-    end
-  end
-end
-
-local allowed = 0
-local retry_after_sec = 0
-if tokens >= cost then
-  tokens = tokens - cost
-  allowed = 1
-else
-  local needed_ms = refill_ms - (now_ms - last_refill_ms)
-  if needed_ms < 1000 then
-    needed_ms = 1000
-  end
-  retry_after_sec = math.ceil(needed_ms / 1000)
-end
-
-local ttl_sec = math.max(60, math.ceil((capacity * refill_ms) / 1000) + 60)
-redis.call("HMSET", key, "tokens", tokens, "last_refill_ms", last_refill_ms)
-redis.call("EXPIRE", key, ttl_sec)
-
-return { allowed, tokens, retry_after_sec }
-`;
-
-export interface TokenBucketResult {
-  allowed: boolean;
-  remaining: number;
-  retryAfterSec: number;
-}
-
 export interface RealtimeDomainEvent {
   type: string;
   clientId?: string;
@@ -72,8 +12,8 @@ export interface RealtimeDomainEvent {
 
 /**
  * Fail-fast, fail-open Redis wrapper for per-partner rate limiting (`FR-TRF-01`),
- * atomic per-browser Token Bucket rate limiting, sold-out early rejection
- * (`FR-TRF-02`), and Socket.IO Pub/Sub event broadcasting. Never grants capacity.
+ * sold-out early rejection (`FR-TRF-02`), and Socket.IO Pub/Sub event broadcasting.
+ * Never grants capacity.
  */
 @Injectable()
 export class RedisService implements OnModuleDestroy {
@@ -141,6 +81,62 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  /**
+   * Single-round-trip sold-out check that skips previously seen idempotency keys
+   * so retries (`TC-IDM-02`, `TC-IDM-03`) always fall through to PostgreSQL.
+   * Fail-open (`false`) when Redis is unreachable. NEVER grants capacity.
+   */
+  async checkFastSoldOut(
+    laneCode: string,
+    zone: string,
+    idempotencyKey: string,
+  ): Promise<boolean> {
+    if (!(await this.ensureReady())) {
+      return false;
+    }
+    try {
+      const results = await this.client
+        .pipeline()
+        .get(`avail:${laneCode}:${zone}`)
+        .exists(`idem:seen:${idempotencyKey}`)
+        .exec();
+      const avail = results?.[0]?.[1];
+      const seen = results?.[1]?.[1];
+      return avail === "0" && seen === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Atomically records a completed idempotency key marker and, when the booking
+   * exhausted the lane's last free slot, marks the lane+zone as sold out.
+   */
+  async recordBookingCreated(
+    idempotencyKey: string,
+    soldOutTarget?: { laneCode: string; zone: string; ttlSec: number },
+  ): Promise<void> {
+    if (!(await this.ensureReady())) {
+      return;
+    }
+    try {
+      const tx = this.client
+        .multi()
+        .set(`idem:seen:${idempotencyKey}`, "1", "EX", 86_400);
+      if (soldOutTarget) {
+        tx.set(
+          `avail:${soldOutTarget.laneCode}:${soldOutTarget.zone}`,
+          "0",
+          "EX",
+          soldOutTarget.ttlSec,
+        );
+      }
+      await tx.exec();
+    } catch {
+      // Fail-open cache write.
+    }
+  }
+
   /** Marks a lane+zone as sold out in Redis with a short TTL (`AVAIL_CACHE_TTL_SEC`). */
   async setSoldOut(
     laneCode: string,
@@ -166,43 +162,6 @@ export class RedisService implements OnModuleDestroy {
       await this.client.del(`avail:${laneCode}:${zone}`);
     } catch {
       // Fail-open cache invalidation.
-    }
-  }
-
-  /**
-   * Atomic Redis Lua Token Bucket check keyed by browser/client identity (`tb:{clientId}`).
-   * Fails open (`allowed: true`) when Redis is unreachable (`NFR-REL-01`).
-   */
-  async consumeTokenBucket(
-    clientId: string,
-    opts: {
-      capacity: number;
-      refillIntervalMs: number;
-      nowMs: number;
-      cost?: number;
-    },
-  ): Promise<TokenBucketResult> {
-    const cost = opts.cost ?? 1;
-    if (!(await this.ensureReady())) {
-      return { allowed: true, remaining: opts.capacity, retryAfterSec: 0 };
-    }
-    try {
-      const res = (await this.client.eval(
-        TOKEN_BUCKET_LUA,
-        1,
-        `tb:${clientId}`,
-        String(opts.capacity),
-        String(opts.refillIntervalMs),
-        String(opts.nowMs),
-        String(cost),
-      )) as [number, number, number];
-      return {
-        allowed: Number(res[0]) === 1,
-        remaining: Number(res[1]),
-        retryAfterSec: Number(res[2]),
-      };
-    } catch {
-      return { allowed: true, remaining: opts.capacity, retryAfterSec: 0 };
     }
   }
 

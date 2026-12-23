@@ -54,3 +54,6 @@ tmp
 temp
 # Better Fullstack recovery snapshots
 .bts/recovery
+
+# Local-only brief documents (kept on disk, never tracked)
+docs/*.pdf

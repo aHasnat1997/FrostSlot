@@ -7,6 +7,7 @@ import type {
   AuditEvent,
   BookingOutcome,
   BookingRequest,
+  ConsoleInvariants,
   DecisionOutcome,
   FailedJob,
   Incident,
@@ -16,32 +17,8 @@ import type {
   Truck,
   Zone,
 } from "@/types/cold-chain";
+import { formatAllocationSummary } from "./fleet-metrics";
 import { getBrowserClientId } from "./client-identity";
-
-export interface RateLimitInfo {
-  limit: number;
-  remaining: number;
-}
-
-let rateLimitListener: ((info: RateLimitInfo) => void) | null = null;
-
-/** Registers a listener invoked whenever an API response carries `X-RateLimit-*` headers. */
-export function setRateLimitListener(listener: ((info: RateLimitInfo) => void) | null): void {
-  rateLimitListener = listener;
-}
-
-function notifyRateLimit(res: Response): void {
-  if (!rateLimitListener) return;
-  const limitRaw = res.headers.get("x-ratelimit-limit");
-  const remRaw = res.headers.get("x-ratelimit-remaining");
-  if (limitRaw !== null && remRaw !== null) {
-    const limit = Number(limitRaw);
-    const remaining = Number(remRaw);
-    if (Number.isFinite(limit) && Number.isFinite(remaining)) {
-      rateLimitListener({ limit, remaining });
-    }
-  }
-}
 
 function clientHeaders(clientIdOverride?: string): Record<string, string> {
   return { "X-Client-Id": clientIdOverride ?? getBrowserClientId() };
@@ -71,6 +48,15 @@ export interface ConsoleSnapshotPayload {
   services: ServiceHealth[];
   queues: QueueMetrics[];
   failedJobs: FailedJob[];
+  invariants?: ConsoleInvariants;
+}
+
+export async function fetchConsoleInvariants(): Promise<ConsoleInvariants> {
+  const res = await fetch("/api/console/invariants");
+  if (!res.ok) {
+    throw new Error(`Invariants request failed with ${res.status}`);
+  }
+  return (await res.json()) as ConsoleInvariants;
 }
 
 export async function fetchConsoleSnapshot(): Promise<ConsoleSnapshotPayload> {
@@ -102,7 +88,6 @@ export async function postBookingApi(
       externalRef: `UI-${request.idempotencyKey}`,
     }),
   });
-  notifyRateLimit(res);
 
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const isReplay = res.headers.get("x-idempotent-replay") === "true";
@@ -122,12 +107,14 @@ export async function postBookingApi(
     const allocs = Array.isArray(data.allocations)
       ? (data.allocations as Array<{ truckCode?: string; pallets?: number }>)
       : [];
-    const summary = allocs.map((a) => `${a.truckCode ?? "?"} (+${a.pallets ?? 0})`).join(", ");
+    const summary = formatAllocationSummary(
+      allocs.map((a) => ({ truckId: a.truckCode ?? "?", pallets: a.pallets ?? 0 })),
+    );
     return {
       kind: "BOOKED",
       httpStatus: 201,
       shipmentId: code,
-      message: `201 BOOKED — Shipment ${code} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"}) allocated across ${summary}.`,
+      message: `201 BOOKED — Shipment ${code} (${request.pallets} ${request.zone} ${request.pallets === 1 ? "pallet" : "pallets"})${summary ? ` allocated ${summary}` : ""}.`,
     };
   }
 
@@ -177,7 +164,6 @@ export async function postBookingAsyncApi(
       externalRef: `UI-ASYNC-${request.idempotencyKey}`,
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   return {
     status: res.status,
@@ -205,6 +191,12 @@ export async function postAlertApi(input: {
       occurredAt: input.occurredAt ?? new Date().toISOString(),
     }),
   });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Alert request failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
   return res.status;
 }
 
@@ -225,7 +217,6 @@ export async function postApprovePlanApi(input: {
       confirmPartial: input.confirmPartial,
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {
@@ -268,7 +259,6 @@ export async function postOverridePlanApi(input: {
       confirmPartial: input.confirmPartial,
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {
@@ -307,7 +297,6 @@ export async function postPickupApi(input: {
       actor: input.actor ?? "dock-lead",
     }),
   });
-  notifyRateLimit(res);
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (res.ok) {
@@ -326,13 +315,51 @@ export async function postPickupApi(input: {
 }
 
 export async function postReplanApi(incidentId: string): Promise<void> {
-  await fetch(`/api/incidents/${incidentId}/replan`, { method: "POST" });
+  const res = await fetch(`/api/incidents/${incidentId}/replan`, { method: "POST" });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Replan request failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
 }
 
 export async function postRetryJobApi(jobId: string): Promise<void> {
-  await fetch(`/api/system/jobs/${jobId}/retry`, { method: "POST" });
+  const res = await fetch(`/api/system/jobs/${jobId}/retry`, { method: "POST" });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Retry job failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
 }
 
 export async function postResetDemoApi(): Promise<void> {
-  await fetch("/api/test/reset", { method: "POST" });
+  const res = await fetch("/api/test/reset", { method: "POST" });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Reset demo failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
+}
+
+export async function postReplayAuditApi(input: {
+  idempotencyKey: string;
+  replayCount: number;
+  totalRequests: number;
+  shipmentCode?: string;
+  actor?: string;
+}): Promise<void> {
+  const res = await fetch("/api/console/audit/replays", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...clientHeaders() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(
+      `Replay audit failed (${res.status}): ${String(data.message ?? data.code ?? res.statusText)}`,
+    );
+  }
 }

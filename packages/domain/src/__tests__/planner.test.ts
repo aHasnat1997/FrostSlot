@@ -152,6 +152,29 @@ describe("Rescue planner & advisor validation rules (FR-PLN-01..05)", () => {
     expect(result).toEqual({ status: "NO_CAPACITY", plans: [] });
   });
 
+  it("TC-PLN-02b [FR-PLN-02]: equal-transfer compartment and allocation IDs are ordered numerically (9 before 10)", () => {
+    const result = generateRescuePlans({
+      sourceCompartmentId: "99",
+      now: T0,
+      spoilageDeadline: plusMin(60),
+      allocations: [
+        makeAlloc({ allocationId: "10", shipmentId: "s10", pallets: 2, deliverBy: plusMin(300) }),
+        makeAlloc({ allocationId: "9", shipmentId: "s9", pallets: 2, deliverBy: plusMin(300) }),
+      ],
+      candidates: [
+        makeCandidate({ id: "10", truckCode: "TRK-10", capacity: 10, reserved: 4, transferMinutes: 15, eta: plusMin(220) }),
+        makeCandidate({ id: "9", truckCode: "TRK-09", capacity: 10, reserved: 4, transferMinutes: 15, eta: plusMin(220) }),
+      ],
+    });
+
+    expect(result.status).toBe("PLANS_READY");
+    const fastest = result.plans.find((p) => p.strategy === "FASTEST")!;
+    expect(fastest.moves[0]!.fromAllocationId).toBe("9");
+    expect(fastest.moves[0]!.toCompartmentId).toBe("9");
+    expect(fastest.moves[1]!.fromAllocationId).toBe("10");
+    expect(fastest.moves[1]!.toCompartmentId).toBe("9");
+  });
+
   it("TC-PLN-05 [FR-PLN-04]: advisor naming unknown truck or plan id is discarded and default ranking used", async () => {
     const base = generateRescuePlans({
       sourceCompartmentId: "99",
